@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { documentService, aiService } from '../services/api';
 import { FileText, Brain, HelpCircle, Layers, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import SummaryDocument from '../components/SummaryDocument';
 
 const DocumentView = () => {
   const { id } = useParams();
@@ -149,10 +150,12 @@ const DocumentView = () => {
           )}
 
           {summary && !loadingSummary && (
-            <div className="bg-[#FDFBF7] rounded-xl border-2 border-[#0A0A0A] p-6" data-testid="summary-content">
-              <div className="prose prose-lg max-w-none" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-                <div className="whitespace-pre-wrap text-[#0A0A0A]">{summary.content}</div>
-              </div>
+            <div
+              className="bg-[#FDFBF7] rounded-xl border-2 border-[#0A0A0A] p-6 md:p-9"
+              data-testid="summary-content"
+              style={{ fontFamily: 'DM Sans, sans-serif' }}
+            >
+              <SummaryDocument content={summary.content} />
             </div>
           )}
 
