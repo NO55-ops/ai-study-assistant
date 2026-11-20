@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { documentService, aiService } from '../services/api';
 import { HelpCircle, Check, X } from 'lucide-react';
@@ -18,6 +18,14 @@ const Quiz = () => {
   const [showResults, setShowResults] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
+  // The setup card is shown beside an existing quiz when the student is
+  // preparing a replacement, so the current quiz stays visible until a new one
+  // has actually been generated.
+  const [showSetup, setShowSetup] = useState(false);
+  const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
+  // Set synchronously on click so a second click in the same tick cannot start
+  // another AI request before React has re-rendered the disabled button.
+  const generatingRef = useRef(false);
 
   useEffect(() => {
     const fetchDocs = async () => {
@@ -60,24 +68,43 @@ const Quiz = () => {
   };
 
   const generateQuiz = async () => {
+    if (generatingRef.current) return;
     if (selectedDocs.length === 0 || questionTypes.length === 0) {
       toast.error('Please select at least one document and question type');
       return;
     }
 
+    const replacing = Boolean(quiz);
+    generatingRef.current = true;
     setGenerating(true);
     setLoadingStep(0);
     try {
       const { data } = await aiService.generateQuiz(selectedDocs, questionTypes, difficulty, numQuestions);
+      // Only swap the quiz once the new one has arrived, so a failed request
+      // leaves the current quiz, answers and results untouched.
       setQuiz(data);
       setAnswers({});
       setShowResults(false);
-      toast.success('Quiz generated!');
+      setShowSetup(false);
+      toast.success(replacing ? 'New quiz ready. Your previous quiz was replaced.' : 'Quiz generated!');
     } catch (e) {
-      toast.error('Failed to generate quiz');
+      toast.error(
+        replacing
+          ? 'Could not generate a new quiz. Your current quiz and results are unchanged.'
+          : 'Failed to generate quiz',
+      );
     } finally {
+      generatingRef.current = false;
       setGenerating(false);
     }
+  };
+
+  const requestNewQuiz = () => {
+    if (!quiz) {
+      setShowSetup(true);
+      return;
+    }
+    setConfirmReplaceOpen(true);
   };
 
   const handleSubmit = () => {
@@ -153,8 +180,28 @@ const Quiz = () => {
             </p>
           </div>
 
-          {!quiz ? (
-            <div className="card" data-testid="quiz-setup-card">
+          {(!quiz || showSetup) && (
+            <div className="card mb-6" data-testid="quiz-setup-card">
+              {quiz && (
+                <div
+                  className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#0A0A0A] bg-[#FFF4D6] px-4 py-3"
+                  data-testid="quiz-replace-notice"
+                >
+                  <p className="text-sm font-semibold text-[#0A0A0A]">
+                    Your current quiz stays available until the new one is ready.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowSetup(false)}
+                    disabled={generating}
+                    aria-disabled={generating}
+                    className="btn-secondary py-2 px-4 text-sm disabled:opacity-60"
+                    data-testid="quiz-cancel-replace-btn"
+                  >
+                    Keep current quiz
+                  </button>
+                </div>
+              )}
               <div className="space-y-6">
                 <div>
                   <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
@@ -238,16 +285,32 @@ const Quiz = () => {
                 </div>
 
                 <button
+                  type="button"
                   onClick={generateQuiz}
                   disabled={generating}
-                  className="btn-primary w-full"
+                  aria-busy={generating}
+                  className="btn-primary w-full disabled:opacity-60"
                   data-testid="generate-quiz-btn"
                 >
-                  {generating ? 'Generating Quiz...' : 'Generate Quiz'}
+                  {generating
+                    ? quiz
+                      ? 'Generating New Quiz...'
+                      : 'Generating Quiz...'
+                    : quiz
+                      ? 'Generate Replacement Quiz'
+                      : 'Generate Quiz'}
                 </button>
+                {generating && quiz && (
+                  <p className="text-sm text-[#0A0A0A]/70" data-testid="quiz-replace-loading">
+                    Creating a new quiz. Your current quiz and results stay here until it is ready.
+                    You can cancel once this request finishes.
+                  </p>
+                )}
               </div>
             </div>
-          ) : (
+          )}
+
+          {quiz && (
             <div className="space-y-6">
               <div className="card" data-testid="quiz-card">
                 <div className="flex items-center justify-between mb-6">
@@ -320,7 +383,12 @@ const Quiz = () => {
               </div>
 
               <div className="flex gap-4">
-                <button onClick={() => setQuiz(null)} className="btn-secondary flex-1" data-testid="new-quiz-btn">
+                <button
+                  type="button"
+                  onClick={requestNewQuiz}
+                  className="btn-secondary flex-1"
+                  data-testid="new-quiz-btn"
+                >
                   Generate New Quiz
                 </button>
                 {!showResults && (
@@ -328,6 +396,52 @@ const Quiz = () => {
                     Submit Quiz
                   </button>
                 )}
+              </div>
+            </div>
+          )}
+
+          {confirmReplaceOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0A0A]/50 px-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="quiz-replace-title"
+              aria-describedby="quiz-replace-description"
+              data-testid="quiz-replace-dialog"
+            >
+              <div className="card w-full max-w-md">
+                <h2
+                  id="quiz-replace-title"
+                  className="text-2xl font-black text-[#0A0A0A] mb-3"
+                  style={{ fontFamily: 'Outfit, sans-serif' }}
+                >
+                  Replace this quiz?
+                </h2>
+                <p id="quiz-replace-description" className="text-[#0A0A0A]/80">
+                  Your current quiz, answers and results stay exactly as they are unless a new quiz
+                  generates successfully. Nothing is replaced when a request fails.
+                </p>
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReplaceOpen(false)}
+                    className="btn-secondary flex-1"
+                    data-testid="quiz-replace-cancel-btn"
+                  >
+                    Keep current quiz
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmReplaceOpen(false);
+                      setShowSetup(true);
+                    }}
+                    className="btn-primary flex-1"
+                    data-testid="quiz-replace-confirm-btn"
+                  >
+                    Continue
+                  </button>
+                </div>
               </div>
             </div>
           )}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { documentService, aiService } from '../services/api';
 import { FileText, Brain, HelpCircle, Layers, Sparkles } from 'lucide-react';
@@ -11,7 +11,12 @@ const DocumentView = () => {
   const [summaryType, setSummaryType] = useState('detailed');
   const [summary, setSummary] = useState(null);
   const [loadingSummary, setLoadingSummary] = useState(false);
+  const [generatingFlashcards, setGeneratingFlashcards] = useState(false);
+  const [createdFlashcardSet, setCreatedFlashcardSet] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Set synchronously on click so a second click in the same tick cannot start
+  // another AI request before React has re-rendered the disabled button.
+  const flashcardRequestRef = useRef(false);
 
   useEffect(() => {
     const fetchDocument = async () => {
@@ -40,6 +45,38 @@ const DocumentView = () => {
       setLoadingSummary(false);
     }
   };
+
+  const generateFlashcards = async () => {
+    if (flashcardRequestRef.current) return;
+
+    flashcardRequestRef.current = true;
+    setGeneratingFlashcards(true);
+    try {
+      const { data } = await aiService.generateFlashcards(id);
+      const cardCount = Array.isArray(data?.flashcards) ? data.flashcards.length : 0;
+      // A brand-new set is added alongside the existing ones; nothing is replaced.
+      setCreatedFlashcardSet({
+        id: data?.id,
+        name: data?.document_name || document?.original_filename,
+        cardCount,
+      });
+      toast.success(
+        cardCount > 0
+          ? `New flashcard set created with ${cardCount} cards.`
+          : 'No flashcards were created for this document.',
+      );
+    } catch (e) {
+      toast.error('Could not create flashcards. Your existing sets are unchanged. Please try again.');
+    } finally {
+      flashcardRequestRef.current = false;
+      setGeneratingFlashcards(false);
+    }
+  };
+
+  // A set can come back empty when the AI response has no usable cards. It is
+  // kept as-is, but there is nothing to open, so the notice explains that
+  // instead of linking to a blank review screen.
+  const createdSetIsEmpty = createdFlashcardSet?.cardCount === 0;
 
   if (loading) {
     return (
@@ -102,19 +139,59 @@ const DocumentView = () => {
           </Link>
 
           <button
-            onClick={() => {
-              aiService.generateFlashcards(id).then(() => {
-                toast.success('Flashcards generated!');
-              }).catch(() => toast.error('Failed to generate flashcards'));
-            }}
-            className="card text-center hover:-translate-y-2 transition-all cursor-pointer"
+            type="button"
+            onClick={generateFlashcards}
+            disabled={generatingFlashcards}
+            aria-busy={generatingFlashcards}
+            className={`card text-center transition-all ${
+              generatingFlashcards
+                ? 'cursor-wait opacity-60'
+                : 'hover:-translate-y-2 cursor-pointer'
+            }`}
             data-testid="generate-flashcards-btn"
           >
             <Layers className="w-12 h-12 text-[#CDB4DB] mx-auto mb-3" strokeWidth={2.5} />
-            <h3 className="font-bold text-[#0A0A0A] mb-1">Create Flashcards</h3>
-            <p className="text-sm text-[#0A0A0A]">Review key concepts</p>
+            <h3 className="font-bold text-[#0A0A0A] mb-1">
+              {generatingFlashcards ? 'Creating flashcards...' : 'Create Flashcards'}
+            </h3>
+            <p className="text-sm text-[#0A0A0A]">
+              {generatingFlashcards ? 'This can take a moment.' : 'Review key concepts'}
+            </p>
           </button>
         </div>
+
+        {createdFlashcardSet && (
+          <div
+            className={`mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border-2 border-[#0A0A0A] px-5 py-4 ${
+              createdSetIsEmpty ? 'bg-[#FFF4D6]' : 'bg-[#E8F7EE]'
+            }`}
+            data-testid="flashcards-created-notice"
+            role="status"
+          >
+            <div>
+              <p className="font-bold text-[#0A0A0A]">
+                {createdSetIsEmpty ? 'No flashcards were created' : 'New flashcard set created'}
+              </p>
+              <p
+                className="text-sm text-[#0A0A0A]/80"
+                data-testid={createdSetIsEmpty ? 'flashcards-empty-state' : undefined}
+              >
+                {createdSetIsEmpty
+                  ? `${createdFlashcardSet.name} did not produce any cards, so there is nothing to review yet. Your existing sets are unchanged - try again or pick another document.`
+                  : `${createdFlashcardSet.name} · ${createdFlashcardSet.cardCount} cards · your existing sets are still available.`}
+              </p>
+            </div>
+            {!createdSetIsEmpty && (
+              <Link
+                to={`/flashcards?set=${createdFlashcardSet.id}`}
+                className="btn-primary py-2 px-4 text-sm"
+                data-testid="open-new-flashcards-link"
+              >
+                Open flashcards →
+              </Link>
+            )}
+          </div>
+        )}
 
         <div className="card" data-testid="summary-section">
           <div className="flex items-center justify-between mb-6">

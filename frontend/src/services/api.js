@@ -20,6 +20,10 @@ function ensureQuizShape(obj) {
   return obj;
 }
 
+export const quizService = {
+  submitResult: (quizId, answers) => api.post(`/quizzes/${quizId}/results`, { answers }),
+};
+
 export const documentService = {
   upload: (formData) => api.post('/documents/upload', formData),
   list: async () => {

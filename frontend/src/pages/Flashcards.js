@@ -1,12 +1,28 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { flashcardService, documentService } from '../services/api';
 import { Layers, ArrowLeft, ArrowRight, RefreshCw } from 'lucide-react';
 import { toast } from 'sonner';
 import StudyWorkspace from '../components/StudyWorkspace';
 
+// Newest sets first so a freshly generated set is the one on screen; sets
+// without a usable timestamp keep their relative order at the end.
+const sortFlashcardSets = (sets) =>
+  [...sets].sort((a, b) => {
+    const aTime = Date.parse(a?.created_at || '');
+    const bTime = Date.parse(b?.created_at || '');
+    const aValid = Number.isFinite(aTime);
+    const bValid = Number.isFinite(bTime);
+    if (aValid && bValid) return bTime - aTime;
+    if (aValid) return -1;
+    if (bValid) return 1;
+    return 0;
+  });
+
 const Flashcards = () => {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const requestedSetId = searchParams.get('set');
 
   const [flashcardSets, setFlashcardSets] = useState([]);
   const [selectedSet, setSelectedSet] = useState(null);
@@ -24,10 +40,12 @@ const Flashcards = () => {
         ]);
 
         setDocuments(documentsData);
-        setFlashcardSets(flashcardsData);
-        if (flashcardsData.length > 0) {
-          setSelectedSet(flashcardsData[0]);
-        }
+        const orderedSets = sortFlashcardSets(flashcardsData);
+        setFlashcardSets(orderedSets);
+        const requestedSet = orderedSets.find((set) => set.id === requestedSetId);
+        // Link straight to a just-generated set when one is requested, otherwise
+        // default to the newest set.
+        setSelectedSet(requestedSet || orderedSets[0] || null);
       } catch (e) {
         toast.error('Failed to load flashcards');
       } finally {
@@ -35,7 +53,7 @@ const Flashcards = () => {
       }
     };
     fetchFlashcards();
-  }, []);
+  }, [requestedSetId]);
 
   const currentCard = selectedSet?.flashcards[currentIndex];
   const selectedDocument = documents.find((doc) => doc.id === selectedSet?.document_id) || null;
@@ -56,6 +74,7 @@ const Flashcards = () => {
 
   const shuffle = () => {
     if (selectedSet) {
+      // Shuffle only the copy shown on screen; the stored set is untouched.
       const shuffled = [...selectedSet.flashcards].sort(() => Math.random() - 0.5);
       setSelectedSet({ ...selectedSet, flashcards: shuffled });
       setCurrentIndex(0);
@@ -229,4 +248,5 @@ const Flashcards = () => {
   );
 };
 
+export { sortFlashcardSets };
 export default Flashcards;
