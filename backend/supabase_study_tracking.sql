@@ -1,6 +1,17 @@
+-- Study session tracking schema for the AI Study Assistant.
+--
+-- The policy definitions here are superseded by `backend/supabase_rls.sql`,
+-- which owns RLS and policies for all 23 tables. This file is kept for the
+-- table DDL only. It is not part of the ordered production procedure:
+-- 20261217_000_hosted_baseline.sql and migration 004 create study_sessions. Its policies use `auth.uid()::text = user_id::text` so they
+-- work with both hosted TEXT user ids and older UUID columns.
+--
+-- `drop policy if exists` + `create policy` is used here too, so this file is
+-- re-runnable on its own.
+
 create table if not exists public.study_sessions (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null,
+  id text primary key default gen_random_uuid()::text,
+  user_id text not null,
   started_at timestamptz not null,
   ended_at timestamptz not null,
   duration_minutes integer not null check (duration_minutes between 5 and 720),
@@ -21,23 +32,33 @@ create index if not exists idx_study_sessions_date_local
 alter table public.users
   add column if not exists daily_study_goal integer not null default 60 check (daily_study_goal between 15 and 720);
 
-create policy if not exists study_sessions_select_own_rows
-  on public.study_sessions
-  for select
-  using (auth.uid() = user_id);
+alter table public.study_sessions enable row level security;
 
-create policy if not exists study_sessions_insert_own_rows
-  on public.study_sessions
-  for insert
-  with check (auth.uid() = user_id);
+do $$
+begin
+  drop policy if exists study_sessions_select_own_rows on public.study_sessions;
+  create policy study_sessions_select_own_rows
+    on public.study_sessions
+    for select
+    using (auth.uid() is not null and auth.uid()::text = user_id::text);
 
-create policy if not exists study_sessions_update_own_rows
-  on public.study_sessions
-  for update
-  using (auth.uid() = user_id)
-  with check (auth.uid() = user_id);
+  drop policy if exists study_sessions_insert_own_rows on public.study_sessions;
+  create policy study_sessions_insert_own_rows
+    on public.study_sessions
+    for insert
+    with check (auth.uid() is not null and auth.uid()::text = user_id::text);
 
-create policy if not exists study_sessions_delete_own_rows
-  on public.study_sessions
-  for delete
-  using (auth.uid() = user_id);
+  drop policy if exists study_sessions_update_own_rows on public.study_sessions;
+  create policy study_sessions_update_own_rows
+    on public.study_sessions
+    for update
+    using (auth.uid() is not null and auth.uid()::text = user_id::text)
+    with check (auth.uid() is not null and auth.uid()::text = user_id::text);
+
+  drop policy if exists study_sessions_delete_own_rows on public.study_sessions;
+  create policy study_sessions_delete_own_rows
+    on public.study_sessions
+    for delete
+    using (auth.uid() is not null and auth.uid()::text = user_id::text);
+end
+$$;

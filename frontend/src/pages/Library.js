@@ -48,6 +48,9 @@ const Library = () => {
           <p className="max-w-2xl text-base text-[#0A0A0A]">
             Explore published, curriculum-aligned study content. Start with a qualification and work through subjects and topics in a clear learning path.
           </p>
+          <Link to="/question-bank" className="btn-primary mt-4 inline-flex items-center gap-2 py-2 px-4 text-sm" data-testid="open-question-bank-link">
+            Open original practice question bank →
+          </Link>
         </div>
 
         <div className="grid gap-6 md:grid-cols-2">

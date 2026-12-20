@@ -180,6 +180,18 @@ const Login = () => {
                   {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                 </button>
               </div>
+              {isLogin && (
+                <div className="text-right mt-2">
+                  <Link
+                    to="/forgot-password"
+                    className="text-sm font-semibold underline text-[#0A0A0A]"
+                    style={{ fontFamily: 'DM Sans, sans-serif' }}
+                    data-testid="login-forgot-password-link"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+              )}
             </div>
 
             {!isLogin && (

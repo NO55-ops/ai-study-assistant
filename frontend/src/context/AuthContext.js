@@ -26,7 +26,14 @@ export const AuthProvider = ({ children }) => {
       const { data } = await axios.get(`${API}/auth/me`, { withCredentials: true });
       setUser(data);
     } catch (e) {
-      setUser(false);
+      try {
+        // The access cookie is short-lived; use the refresh cookie to restore
+        // the session so a page refresh does not sign the student out.
+        const { data } = await axios.post(`${API}/auth/refresh`, {}, { withCredentials: true });
+        setUser(data);
+      } catch (refreshError) {
+        setUser(false);
+      }
     } finally {
       setLoading(false);
     }

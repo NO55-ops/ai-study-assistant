@@ -82,7 +82,7 @@ class TestAuth:
 
     def test_register_duplicate(self, admin_session):
         r = requests.post(f"{API}/auth/register", json={"email": ADMIN_EMAIL, "password": "whatever", "name": "x"}, timeout=15)
-        assert r.status_code == 400
+        assert r.status_code == 409
 
     def test_me_unauth(self):
         r = requests.get(f"{API}/auth/me", timeout=15)

@@ -13,6 +13,7 @@ const DocumentView = () => {
   const [loadingSummary, setLoadingSummary] = useState(false);
   const [generatingFlashcards, setGeneratingFlashcards] = useState(false);
   const [createdFlashcardSet, setCreatedFlashcardSet] = useState(null);
+  const [flashcardSetName, setFlashcardSetName] = useState('');
   const [loading, setLoading] = useState(true);
   // Set synchronously on click so a second click in the same tick cannot start
   // another AI request before React has re-rendered the disabled button.
@@ -52,14 +53,18 @@ const DocumentView = () => {
     flashcardRequestRef.current = true;
     setGeneratingFlashcards(true);
     try {
-      const { data } = await aiService.generateFlashcards(id);
+      const typedName = flashcardSetName.trim();
+      const { data } = typedName
+        ? await aiService.generateFlashcards(id, typedName)
+        : await aiService.generateFlashcards(id);
       const cardCount = Array.isArray(data?.flashcards) ? data.flashcards.length : 0;
       // A brand-new set is added alongside the existing ones; nothing is replaced.
       setCreatedFlashcardSet({
         id: data?.id,
-        name: data?.document_name || document?.original_filename,
+        name: data?.name || typedName || data?.document_name || document?.original_filename,
         cardCount,
       });
+      setFlashcardSetName('');
       toast.success(
         cardCount > 0
           ? `New flashcard set created with ${cardCount} cards.`
@@ -117,6 +122,22 @@ const DocumentView = () => {
           </p>
         </div>
 
+        <div className="mb-4 max-w-md">
+          <label className="block text-sm font-bold text-[#0A0A0A]" htmlFor="document-flashcard-set-name">
+            Flashcard set name (optional)
+            <input
+              id="document-flashcard-set-name"
+              type="text"
+              className="input-field mt-1 w-full"
+              value={flashcardSetName}
+              maxLength={120}
+              onChange={(event) => setFlashcardSetName(event.target.value)}
+              placeholder="e.g. Biology Unit 1 — defaults to the document name"
+              data-testid="document-flashcard-set-name-input"
+            />
+          </label>
+        </div>
+
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-8">
           <Link
             to={`/tutor?doc=${id}`}
@@ -158,6 +179,16 @@ const DocumentView = () => {
               {generatingFlashcards ? 'This can take a moment.' : 'Review key concepts'}
             </p>
           </button>
+        </div>
+
+        <div className="mb-8 flex flex-wrap items-center gap-3 rounded-xl border-2 border-[#0A0A0A] bg-[#FDFBF7] px-5 py-4">
+          <div className="flex-1 min-w-[220px]">
+            <p className="font-bold text-[#0A0A0A]">Study workspace</p>
+            <p className="text-sm text-[#0A0A0A]/80">Keep this document open while you use the summary, concept map, flashcards, quiz, tutor and revision tools.</p>
+          </div>
+          <Link to={`/documents/${id}/revise`} className="btn-primary py-2 px-4 text-sm" data-testid="start-revision-btn">
+            Start revision →
+          </Link>
         </div>
 
         {createdFlashcardSet && (

@@ -87,3 +87,6 @@ android-sdk/
 backend/storage/
 test_reports/
 .emergent/
+
+# Staging client-IP diagnostic token (never commit)
+.staging-diagnostic-token

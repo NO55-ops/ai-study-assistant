@@ -10,5 +10,10 @@ export const QUIZ = {
 	newQuizButton: 'new-quiz-btn',
 	resultSummary: 'quiz-result-summary',
 	accuracyValue: 'quiz-accuracy-value',
+	answerBreakdown: 'quiz-answer-breakdown',
 	weakTopics: 'quiz-weak-topics',
+	weakTopicsNote: 'quiz-weak-topics-note',
+	saveStatus: 'quiz-save-status',
+	retrySave: 'quiz-retry-save-btn',
+	submitNotice: 'quiz-submit-notice',
 };

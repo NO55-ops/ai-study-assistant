@@ -11,6 +11,8 @@
 - GET /api/auth/me
 - POST /api/auth/logout
 - POST /api/auth/onboarding
+- POST /api/auth/forgot-password
+- POST /api/auth/reset-password
 - POST /api/documents/upload
 - GET /api/documents
 - POST /api/ai/summary
