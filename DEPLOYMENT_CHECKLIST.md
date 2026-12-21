@@ -1,8 +1,16 @@
-# Deployment runbook — multi-tenant hardening, Wave 1–3
+# Historical deployment checklist — multi-tenant hardening, Wave 1–3
 
-**Status: nothing in this branch has been deployed, pushed, merged or executed against
-production.** This document is the plan for review. Every step names the dashboard or
-service it happens in and whether it can be undone.
+**This is a historical planning document, not the current deployment status.**
+The production Supabase migration chain and RLS setup have since been applied and
+verified. Do NOT execute the SQL steps in this document against production again.
+For the live state and remaining release blockers, use
+[PRODUCTION_DEPLOYMENT_RUNBOOK.md](PRODUCTION_DEPLOYMENT_RUNBOOK.md), which is the
+authoritative current record.
+
+The remaining deployment work is focused on Render configuration verification,
+trusted-proxy measurement, live storage/application checks, and release/rollback
+readiness. The detailed sequence below is retained as historical implementation
+documentation; its old status statements and manual SQL instructions are superseded.
 
 It covers the backend hardening (Wave 1), the database security work (Wave 2) and the
 deployment preparation for both (Wave 3):
