@@ -14,13 +14,18 @@ migration sequence as a deployment step.
   and 35 flashcard sets).
 - The Render backend is `ai-study-assistant-backend`, currently configured for
   branch `main`, Free plan, root directory `backend`, auto-deploy enabled.
-- Render currently lacks the required `APP_ENV`, `STORAGE_BACKEND`, and
-  `TRUSTED_PROXY_CIDRS` environment variable names. The values of secrets were
-  not read. `ADMIN_EMAIL` and `ADMIN_PASSWORD` are present and need owner review.
+- Render has the `APP_ENV` and `STORAGE_BACKEND` variable names, but their
+  values cannot be read through the connected environment listing. The
+  `TRUSTED_PROXY_CIDRS` name is absent. `SUPABASE_KEY` is present, but its
+  role is unverified. `ADMIN_EMAIL` and `ADMIN_PASSWORD` are present and need
+  owner review.
 - The 27 existing document rows have storage paths. No Supabase Storage bucket
-  was present at the time of inspection; the corresponding file objects have
-  not been verified or migrated. Do NOT switch storage to Supabase until the
-  source files are copied and verified.
+  was present at the latest inspection; the corresponding old file objects
+  have not been verified or migrated. The owner has explicitly accepted that
+  old PDFs may need to be re-uploaded, so no old-object migration is required.
+  The release code creates and verifies a private `documents` bucket at
+  startup when `STORAGE_BACKEND=supabase`; this still needs a live post-release
+  upload/download test.
 - The release branch has merged the latest `origin/main` with all conflicts
   resolved. A hardcoded test credentials file has been removed from the current
   release branch head, but was present in earlier Git history. Rotate any
@@ -136,11 +141,12 @@ The release branch is pushed. Its current head includes a merge of the latest `o
 2. **Database migration is complete.** Production project `oooosnkaaodvppvibkde`
    was inspected after migration: PostgreSQL 17.11, 24 tables, RLS on all 24,
    52 policies, and the privilege checks passed. Do not rerun section 6 in production.
-3. **Render environment is only partially ready.** Render is connected and key
-   names were inspected without reading values. `APP_ENV`, `STORAGE_BACKEND`,
-   and `TRUSTED_PROXY_CIDRS` are missing. `SUPABASE_KEY` exists, but its role
-   cannot be confirmed without checking it in the Render Dashboard. `ADMIN_EMAIL`
-   and `ADMIN_PASSWORD` are present and require owner review.
+3. **Render environment is only partially verified.** The `APP_ENV` and
+   `STORAGE_BACKEND` names are present, but their values cannot be read through
+   the connected environment listing. `TRUSTED_PROXY_CIDRS` is absent.
+   `SUPABASE_KEY` exists, but its role cannot be confirmed without checking
+   it in the Render Dashboard. `ADMIN_EMAIL` and `ADMIN_PASSWORD` are present
+   and require owner review.
 4. **Release branch integration is merged.** The latest `origin/main` has been
    merged into the release branch with all conflicts resolved and tests rerun.
    Check PR #2 mergeability and required checks before merging.
@@ -152,11 +158,12 @@ The release branch is pushed. Its current head includes a merge of the latest `o
 7. **Secrets/accounts for email and AI must be confirmed.** `RESEND_API_KEY`,
    `PASSWORD_RESET_FROM`, and the AI provider key/model must be valid. No real
    email, AI, upload, or browser test has run in production.
-8. **Storage migration is a hard blocker.** Existing document rows have
-   `storage_path` values, but no Supabase Storage bucket or matching objects were
-   verified. Confirm whether Render has a mounted persistent disk and migrate
-   every source object to a private Supabase bucket at the exact existing paths.
-   Verify object counts and checksums before changing `STORAGE_BACKEND`.
+8. **New-upload storage still needs live verification.** The owner has accepted
+   that old uploaded PDFs may need to be re-uploaded; no old-object migration is
+   planned. The release code creates and verifies a private Supabase Storage
+   bucket at startup when `STORAGE_BACKEND=supabase`. After the release is
+   deployed, verify the bucket is private and run a real upload/download test
+   before announcing launch readiness.
 
 ---
 
