@@ -340,3 +340,20 @@ def test_a_storage_outage_on_download_is_a_503(remote_storage, documents):
         )
 
     assert exc_info.value.status_code == 503
+
+
+def test_production_readiness_tracks_verified_remote_storage(remote_storage, tmp_path, monkeypatch):
+    monkeypatch.setattr(backend_server, "HAS_REAL_SUPABASE", True)
+    monkeypatch.setattr(backend_server, "STORAGE_DIR", tmp_path)
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("JWT_SECRET", "test-only-secret-that-is-long-enough-for-production-checks")
+
+    # The local directory exists, but the selected remote bucket has not yet
+    # been verified. Readiness must not report storage as healthy.
+    status = backend_server._runtime_dependency_status()
+    assert status["dependencies"]["storage"] == "missing"
+
+    backend_server.ensure_storage_bucket()
+
+    status = backend_server._runtime_dependency_status()
+    assert status["dependencies"]["storage"] == "ok"
