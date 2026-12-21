@@ -231,3 +231,28 @@ def test_a_missing_storage_client_fails_closed(monkeypatch):
 
     with pytest.raises(backend_server.StorageConfigurationError):
         backend_server._storage_client()
+
+
+def test_production_startup_refuses_unverified_remote_storage(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setattr(backend_server, "STORAGE_BACKEND", "supabase")
+
+    def unavailable():
+        raise backend_server.StorageConfigurationError("bucket could not be verified")
+
+    monkeypatch.setattr(backend_server, "ensure_storage_bucket", unavailable)
+
+    with pytest.raises(RuntimeError, match="must be reachable and verified private"):
+        backend_server.verify_storage_backend_at_startup()
+
+
+def test_nonproduction_can_start_degraded_when_remote_storage_is_unavailable(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "staging")
+    monkeypatch.setattr(backend_server, "STORAGE_BACKEND", "supabase")
+
+    def unavailable():
+        raise backend_server.StorageConfigurationError("bucket could not be verified")
+
+    monkeypatch.setattr(backend_server, "ensure_storage_bucket", unavailable)
+
+    assert backend_server.verify_storage_backend_at_startup() is False
