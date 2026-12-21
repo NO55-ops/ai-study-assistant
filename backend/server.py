@@ -10579,7 +10579,12 @@ def _runtime_dependency_status() -> Dict[str, Any]:
     database_status = "ok" if HAS_REAL_SUPABASE else "local-fallback"
     ai_status = "configured" if (OPENROUTER_API_KEY or OPENAI_API_KEY or OPENAI_BASE_URL) else "degraded"
     jwt_status = "configured" if os.environ.get("JWT_SECRET") else ("not-required" if not is_production else "missing")
-    storage_status = "ok" if STORAGE_DIR.exists() else "missing"
+    # Readiness must describe the backend that will actually receive uploads.
+    # A local directory existing says nothing about Supabase Storage availability.
+    if _remote_storage_enabled():
+        storage_status = "ok" if _STORAGE_BUCKET_READY else "missing"
+    else:
+        storage_status = "ok" if STORAGE_DIR.exists() else "missing"
 
     dependencies = {
         "storage": storage_status,
