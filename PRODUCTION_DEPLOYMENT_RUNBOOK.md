@@ -1,8 +1,35 @@
 # Production deployment runbook — ai-study-app 2
 
-**Status: preparation only. Nothing in this runbook has been executed against
-production.** No production SQL was run. No production data was changed. Nothing
-was committed, pushed or deployed.
+**Current production status (verified 2026-12-21):** This runbook is a historical
+pre-deployment checklist and its SQL execution sequence below has ALREADY been
+completed against the connected production Supabase project. Do NOT rerun the
+migration sequence as a deployment step.
+
+- Production project ref: `oooosnkaaodvppvibkde`, PostgreSQL 17.11.
+- 24 public tables; RLS enabled on all 24; 52 policies.
+- No effective anon/authenticated/PUBLIC table privilege violations and no
+  missing service_role table grants were found.
+- Password-reset and rate-limit RPCs are restricted to service_role.
+- Existing legacy records were preserved (including 51 users, 27 documents,
+  and 35 flashcard sets).
+- The Render backend is `ai-study-assistant-backend`, currently configured for
+  branch `main`, Free plan, root directory `backend`, auto-deploy enabled.
+- Render currently lacks the required `APP_ENV`, `STORAGE_BACKEND`, and
+  `TRUSTED_PROXY_CIDRS` environment variable names. The values of secrets were
+  not read. `ADMIN_EMAIL` and `ADMIN_PASSWORD` are present and need owner review.
+- The 27 existing document rows have storage paths. No Supabase Storage bucket
+  was present at the time of inspection; the corresponding file objects have
+  not been verified or migrated. Do NOT switch storage to Supabase until the
+  source files are copied and verified.
+- The release branch is pushed but diverged from `main` (4 commits ahead,
+  7 behind at last comparison); PR #2 was not mergeable. A hardcoded test
+  credentials file has been removed from the current release branch head, but
+  was present in earlier Git history. Rotate any live/reused credential.
+- No restorable production backup or restore test has been verified.
+- No production application deployment has been performed.
+
+The numbered SQL steps in section 6 are retained as historical migration
+documentation only. They are NOT pending production tasks.
 
 - Repository branch: `freebuff/08535c64ca0720c4e7af29c4`
 - Verified package: `production_supabase_migrations.zip`
@@ -49,7 +76,7 @@ files:
   would have failed with HTTP 400 even on a correct deployment. All probes still
   use `limit=0` and read zero rows.
 
-The working tree is uncommitted and has untracked migration files. See blockers.
+The release branch is pushed. Its current head includes a follow-up commit removing the committed test-credentials file. PR mergeability and conflict resolution remain outstanding.
 
 ---
 
@@ -101,29 +128,30 @@ The working tree is uncommitted and has untracked migration files. See blockers.
 1. **No verified backup.** No backup existence or restore test was provided.
    The Supabase account owner must create a fresh backup and confirm it is
    complete before S0b. Database backups do not cover Storage objects.
-2. **Hosted project not inspected.** "ai-study-app 2" is a display name, not a
-   verified project reference. Confirm the project ref behind `SUPABASE_URL`,
-   PostgreSQL version, the 13 legacy tables, TEXT `users.id`/`documents.id`,
-   and current RLS/policy state with the S0 read-only queries.
-3. **Render environment cannot be checked from here.** No Render credentials are
-   available. The owner must confirm every required variable in section 5,
-   especially that `SUPABASE_KEY` is the **service_role** key. This runbook does
-   not contain or reveal secret values.
-4. **Uncommitted work.** Migrations, backend, frontend, and tests are
-   uncommitted/untracked on `freebuff/08535c64ca0720c4e7af29c4`. Render and
-   Vercel normally deploy from Git. Commit and push the reviewed files (with
-   explicit authorization) before the deploy steps, or deploy from a verified
-   artifact built from this tree. Never use `git add -A`.
-5. **No production SQL or live verification has run.** All SQL was verified only
-   on a disposable PostgreSQL 17.12 cluster.
+2. **Database migration is complete.** Production project `oooosnkaaodvppvibkde`
+   was inspected after migration: PostgreSQL 17.11, 24 tables, RLS on all 24,
+   52 policies, and the privilege checks passed. Do not rerun section 6 in production.
+3. **Render environment is only partially ready.** Render is connected and key
+   names were inspected without reading values. `APP_ENV`, `STORAGE_BACKEND`,
+   and `TRUSTED_PROXY_CIDRS` are missing. `SUPABASE_KEY` exists, but its role
+   cannot be confirmed without checking it in the Render Dashboard. `ADMIN_EMAIL`
+   and `ADMIN_PASSWORD` are present and require owner review.
+4. **Release branch integration is blocked.** The branch is pushed, but it
+   diverges from `main` (4 commits ahead and 7 behind at the latest comparison)
+   and PR #2 is not mergeable. Resolve conflicts and rerun tests before merge.
+5. **Production SQL is complete; application verification is not.** The hosted
+   schema and grants were verified after migrations. Live browser, email, AI,
+   upload, and end-to-end tests remain outstanding.
 6. **Trusted proxy configuration is not measured.** `TRUSTED_PROXY_CIDRS` must
    be set for production rate limiting. P0-1 staging measurement is still open.
 7. **Secrets/accounts for email and AI must be confirmed.** `RESEND_API_KEY`,
    `PASSWORD_RESET_FROM`, and the AI provider key/model must be valid. No real
    email, AI, upload, or browser test has run in production.
-8. **Storage migration check.** If production already has uploaded files on the
-   Render disk, copy them to the Supabase bucket at their existing
-   `storage_path` before setting `STORAGE_BACKEND=supabase`.
+8. **Storage migration is a hard blocker.** Existing document rows have
+   `storage_path` values, but no Supabase Storage bucket or matching objects were
+   verified. Confirm whether Render has a mounted persistent disk and migrate
+   every source object to a private Supabase bucket at the exact existing paths.
+   Verify object counts and checksums before changing `STORAGE_BACKEND`.
 
 ---
 
