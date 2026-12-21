@@ -8,6 +8,21 @@ from pathlib import Path
 import pytest
 import requests
 
+# The API integration suite exercises the local server over HTTP. Browser
+# clients send Origin on cookie-authenticated writes; requests does not, so
+# attach the same-origin value to this suite's HTTP calls rather than weakening
+# the production CSRF middleware for tests.
+_original_session_request = requests.Session.request
+
+
+def _session_request_with_same_origin(self, method, url, **kwargs):
+    headers = kwargs.setdefault("headers", {})
+    headers.setdefault("Origin", os.environ.get("TEST_ORIGIN", "http://127.0.0.1:8001"))
+    return _original_session_request(self, method, url, **kwargs)
+
+
+requests.Session.request = _session_request_with_same_origin
+
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 FRONTEND_ENV_PATH = PROJECT_ROOT / "frontend" / ".env"
 
