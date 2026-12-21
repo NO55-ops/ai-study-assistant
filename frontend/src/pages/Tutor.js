@@ -4,14 +4,16 @@ import { documentService } from '../services/api';
 import { Brain, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import StudyWorkspace from '../components/StudyWorkspace';
+import { BACKEND_BASE_URL } from '../config/backend';
 
 const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
   const [searchParams] = useSearchParams();
   const docId = fixedDocumentId || searchParams.get('doc');
+  const questionParam = searchParams.get('question');
   const [documents, setDocuments] = useState([]);
   const [selectedDoc, setSelectedDoc] = useState(docId || '');
   const [difficultyMode, setDifficultyMode] = useState('intermediate');
-  const [question, setQuestion] = useState('');
+  const [question, setQuestion] = useState(questionParam || '');
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(false);
   const messagesEndRef = useRef(null);
@@ -35,6 +37,12 @@ const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
   }, [docId]);
 
   useEffect(() => {
+    if (questionParam) {
+      setQuestion(questionParam);
+    }
+  }, [questionParam]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
@@ -53,7 +61,7 @@ const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
     setMessages((prev) => [...prev, aiMessage]);
 
     try {
-      const API = process.env.REACT_APP_BACKEND_URL + '/api';
+      const API = `${BACKEND_BASE_URL}/api`;
       const response = await fetch(`${API}/ai/tutor`, {
         method: 'POST',
         headers: {

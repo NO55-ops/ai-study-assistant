@@ -21,10 +21,10 @@ migration sequence as a deployment step.
   was present at the time of inspection; the corresponding file objects have
   not been verified or migrated. Do NOT switch storage to Supabase until the
   source files are copied and verified.
-- The release branch is pushed but diverged from `main` (4 commits ahead,
-  7 behind at last comparison); PR #2 was not mergeable. A hardcoded test
-  credentials file has been removed from the current release branch head, but
-  was present in earlier Git history. Rotate any live/reused credential.
+- The release branch has merged the latest `origin/main` with all conflicts
+  resolved. A hardcoded test credentials file has been removed from the current
+  release branch head, but was present in earlier Git history. Rotate any
+  live/reused credential.
 - No restorable production backup or restore test has been verified.
 - No production application deployment has been performed.
 
@@ -35,9 +35,10 @@ documentation only. They are NOT pending production tasks.
 - Verified package: `production_supabase_migrations.zip`
 - Package SHA-256: `9109cf42959c030e61e66747d8a8b84d40dbdd5ce80b1d82862be1a5ab500545`
 - Migration files in the repository are byte-identical to the package (see section 1).
-- PostgreSQL simulation verified on PostgreSQL 17.12 only. Hosted Supabase was
-  **not** inspected or changed in this step.
-- **Do not assume a backup exists.** Confirm a new, restorable backup before S0b.
+- PostgreSQL simulation verified on PostgreSQL 17.12. Hosted Supabase migrations
+  were completed earlier and the production project was verified afterward; this
+  preparation step did not change production.
+- **Do not assume a backup exists.** Confirm a new, restorable backup before any further production change or restore test.
 
 ---
 
@@ -62,7 +63,10 @@ file with the working tree:
 | `backend/supabase_rls.sql` | match |
 | `backend/supabase_study_tracking.sql` | match (reference only, not an execution step) |
 
-No extra SQL migration exists in `backend/` outside the package.
+The merged `origin/main` also adds `backend/migrations/production_readiness.sql`
+and `backend/supabase_knowledge_graph.sql`. These files are NOT part of the
+verified production migration package, were NOT applied to production, and must
+not be run without a separate schema and RLS review.
 
 Changes made during this preparation step, outside the verified package's SQL
 files:
@@ -76,7 +80,7 @@ files:
   would have failed with HTTP 400 even on a correct deployment. All probes still
   use `limit=0` and read zero rows.
 
-The release branch is pushed. Its current head includes a follow-up commit removing the committed test-credentials file. PR mergeability and conflict resolution remain outstanding.
+The release branch is pushed. Its current head includes a merge of the latest `origin/main` with all conflicts resolved and the committed test-credentials file removed from the working tree. That file remains in earlier Git history; rotate any live or reused credential.
 
 ---
 
@@ -127,7 +131,8 @@ The release branch is pushed. Its current head includes a follow-up commit remov
 
 1. **No verified backup.** No backup existence or restore test was provided.
    The Supabase account owner must create a fresh backup and confirm it is
-   complete before S0b. Database backups do not cover Storage objects.
+   complete before any further production change or restore test. Database backups
+   do not cover Storage objects.
 2. **Database migration is complete.** Production project `oooosnkaaodvppvibkde`
    was inspected after migration: PostgreSQL 17.11, 24 tables, RLS on all 24,
    52 policies, and the privilege checks passed. Do not rerun section 6 in production.
@@ -136,9 +141,9 @@ The release branch is pushed. Its current head includes a follow-up commit remov
    and `TRUSTED_PROXY_CIDRS` are missing. `SUPABASE_KEY` exists, but its role
    cannot be confirmed without checking it in the Render Dashboard. `ADMIN_EMAIL`
    and `ADMIN_PASSWORD` are present and require owner review.
-4. **Release branch integration is blocked.** The branch is pushed, but it
-   diverges from `main` (4 commits ahead and 7 behind at the latest comparison)
-   and PR #2 is not mergeable. Resolve conflicts and rerun tests before merge.
+4. **Release branch integration is merged.** The latest `origin/main` has been
+   merged into the release branch with all conflicts resolved and tests rerun.
+   Check PR #2 mergeability and required checks before merging.
 5. **Production SQL is complete; application verification is not.** The hosted
    schema and grants were verified after migrations. Live browser, email, AI,
    upload, and end-to-end tests remain outstanding.
@@ -527,7 +532,7 @@ or authorize:
 Render workspace owner/admin must change `SUPABASE_KEY` and other env vars,
 deploy, and roll back the backend. Vercel owner/admin must deploy and roll back
 the frontend and set `REACT_APP_BACKEND_URL`. The repository owner must authorize
-committing, pushing, or deploying this uncommitted branch. Email/AI provider
+deploying this release branch after PR #2 is reviewed and mergeable. Email/AI provider
 owners must provide/verify `RESEND_API_KEY`, `PASSWORD_RESET_FROM`, and the AI
 provider credentials.
 
@@ -535,8 +540,10 @@ provider credentials.
 
 ## 11. What remains unverified
 
-- No production Supabase connection, SQL execution, schema inspection, or
-  backup test was done here.
+- Production Supabase migrations and RLS were completed before this release
+  branch was prepared. The production project was inspected afterward and
+  verified: PostgreSQL 17.11, 24 public tables, RLS on all 24, 52 policies, and
+  legacy rows preserved. No backup/restore test was done here.
 - Render environment variables, including whether `SUPABASE_KEY` is service_role,
   are not visible from this environment and were not checked.
 - No Render or Vercel deployment was performed, and deployed versions could not

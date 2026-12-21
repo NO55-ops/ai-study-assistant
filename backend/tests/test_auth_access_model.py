@@ -58,7 +58,9 @@ def test_frontend_never_accesses_supabase_directly():
     package = _read(FRONTEND_PACKAGE)
     assert '"@supabase/supabase-js"' not in package
     api_js = _read(FRONTEND_SRC / "services" / "api.js")
-    assert "REACT_APP_BACKEND_URL" in api_js
+    backend_config = _read(FRONTEND_SRC / "config" / "backend.js")
+    assert "REACT_APP_BACKEND_URL" in backend_config
+    assert "BACKEND_BASE_URL" in api_js
     assert "withCredentials: true" in api_js
 
 

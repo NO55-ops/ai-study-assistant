@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { BookOpen, Home, FileText, Brain, HelpCircle, Layers, LogOut, Menu, X, Settings, NotebookPen, Sparkles, CalendarDays, Network, ClipboardCheck, Library } from 'lucide-react';
+import { BookOpen, Home, FileText, Brain, HelpCircle, Layers, LogOut, Menu, X, Settings, NotebookPen, Sparkles, CalendarDays, Network, ClipboardCheck, Library, GitBranch } from 'lucide-react';
 import { useState } from 'react';
 
 const Navbar = () => {
@@ -21,6 +21,7 @@ const Navbar = () => {
     { path: '/revision', label: 'Revision', description: 'Target your weakest topics with guided sessions.', icon: Sparkles },
     { path: '/concept-maps', label: 'Concept maps', description: 'Turn a document into a linked map of its ideas.', icon: Network },
     { path: '/documents', label: 'Documents', description: 'Upload and manage your study materials.', icon: FileText },
+    { path: '/knowledge-graph', label: 'Concept Map', description: 'Build connected concept maps from your study material.', icon: GitBranch },
     { path: '/library', label: 'Library', description: 'Browse a curated collection of study content.', icon: BookOpen },
     { path: '/notes', label: 'Notes', description: 'Create and review study notes.', icon: NotebookPen },
     { path: '/tutor', label: 'AI Tutor', description: 'Ask questions and get help studying.', icon: Brain },

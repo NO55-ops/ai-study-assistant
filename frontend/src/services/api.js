@@ -1,6 +1,7 @@
 import axios from 'axios';
+import { BACKEND_BASE_URL, BACKEND_URL_ERROR } from '../config/backend';
 
-const API = process.env.REACT_APP_BACKEND_URL + '/api';
+const API = `${BACKEND_BASE_URL}/api`;
 
 const api = axios.create({
   baseURL: API,
@@ -40,6 +41,10 @@ api.interceptors.response.use(
     }
   },
 );
+if (BACKEND_URL_ERROR) {
+  // Fail fast and loudly: never let a request silently target the user's own machine.
+  api.interceptors.request.use(() => Promise.reject(new Error(BACKEND_URL_ERROR)));
+}
 
 function ensureArray(value, name) {
   if (!Array.isArray(value)) {
@@ -58,6 +63,12 @@ export const authService = {
   forgotPassword: (email) => api.post('/auth/forgot-password', { email }),
   resetPassword: (token, newPassword) =>
     api.post('/auth/reset-password', { token, new_password: newPassword }),
+  requestPasswordReset: (email) => api.post('/auth/password-reset/request', { email }),
+  confirmPasswordReset: (email, token, newPassword) => api.post('/auth/password-reset/confirm', {
+    email,
+    token,
+    new_password: newPassword,
+  }),
 };
 
 export const quizService = {
@@ -126,10 +137,16 @@ export const aiService = {
     ensureQuizShape(resp.data);
     return resp;
   },
+  generateMockExam: (payload) => api.post('/ai/mock-exam', payload),
+  submitMockExam: (payload) => api.post('/mock-exams/submit', payload),
   generateFlashcards: (documentId, name = null) =>
     api.post('/ai/flashcards', name ? { document_id: documentId, name } : { document_id: documentId }),
-  generateStudyPlan: (examDates, dailyStudyTime) =>
-    api.post('/ai/study-plan', { exam_dates: examDates, daily_study_time: dailyStudyTime }),
+  generateStudyPlan: (payloadOrExamDates, dailyStudyTime) => {
+    const payload = Array.isArray(payloadOrExamDates)
+      ? { exam_dates: payloadOrExamDates, daily_study_time: dailyStudyTime ?? 60 }
+      : (payloadOrExamDates || {});
+    return api.post('/ai/study-plan', payload);
+  },
 };
 
 export const progressService = {
@@ -155,6 +172,18 @@ export const revisionService = {
 export const dashboardService = {
   get: () => api.get('/dashboard'),
   getCurrentStudyPlan: () => api.get('/study-plan/current'),
+  getAnalytics: () => api.get('/analytics/overview'),
+};
+
+export const knowledgeGraphService = {
+  generate: (documentId, subject = '', topic = '') =>
+    api.post('/knowledge-graph/generate', { document_id: documentId, subject, topic }),
+  list: () => api.get('/knowledge-graph'),
+  get: (mapId) => api.get(`/knowledge-graph/${mapId}`),
+  saveProgress: (mapId, payload) => api.post(`/knowledge-graph/${mapId}/progress`, payload),
+  getProgress: (mapId) => api.get(`/knowledge-graph/${mapId}/progress`),
+  assess: (mapId, conceptId, questionType = 'short') =>
+    api.post(`/knowledge-graph/${mapId}/assessment`, { concept_id: conceptId, question_type: questionType }),
 };
 
 export const plannerService = {
@@ -191,8 +220,12 @@ export const flashcardService = {
     return resp;
   },
   get: (setId) => api.get(`/flashcards/${setId}`),
+  create: (payload) => api.post('/flashcards', payload),
   update: (setId, payload) => api.put(`/flashcards/${setId}`, payload),
   delete: (setId) => api.delete(`/flashcards/${setId}`),
+  remove: (setId) => api.delete(`/flashcards/${setId}`),
+  addCard: (setId, payload) => api.post(`/flashcards/${setId}/cards`, payload),
+  removeCard: (setId, cardIndex) => api.delete(`/flashcards/${setId}/cards/${cardIndex}`),
   saveProgress: (setId, cardIndex, result) =>
     api.put(`/flashcards/${setId}/progress`, { card_index: cardIndex, result }),
 };
