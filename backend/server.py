@@ -10881,6 +10881,33 @@ async def seed_admin():
     await _seed_admin_account(admin_email, admin_password, allow_password_update=True, app_env=app_env)
     _write_dev_credentials(admin_email, admin_password)
 
+def verify_storage_backend_at_startup() -> bool:
+    """Verify remote storage before production receives traffic.
+
+    A failed private-bucket check must fail the new production instance so the
+    host keeps the previous healthy release serving traffic. Non-production
+    environments may start degraded for diagnostics.
+    """
+    if not _remote_storage_enabled():
+        return True
+    try:
+        return ensure_storage_bucket()
+    except StorageConfigurationError as exc:
+        logger.error("Upload storage is not usable: %s", exc)
+        if resolve_app_environment() == "production":
+            raise RuntimeError(
+                "Supabase Storage must be reachable and verified private before production startup."
+            ) from exc
+        return False
+    except Exception as exc:  # pragma: no cover - depends on the live bucket
+        logger.error("Upload storage is unavailable at startup (%s).", type(exc).__name__)
+        if resolve_app_environment() == "production":
+            raise RuntimeError(
+                "Supabase Storage could not be verified before production startup."
+            ) from exc
+        return False
+
+
 @app.on_event("startup")
 async def startup():
     # Refuse to boot with unsafe production configuration before doing any I/O.
@@ -10889,18 +10916,7 @@ async def startup():
     log_client_identity_config()
 
     logger.info("Upload storage backend: %s", STORAGE_BACKEND)
-    if _remote_storage_enabled():
-        try:
-            ensure_storage_bucket()
-        except StorageConfigurationError as exc:
-            # Fail closed per request (uploads answer 503) rather than take the
-            # whole service down; the flag stays unset, so a fixed configuration
-            # recovers without a restart.
-            logger.error("Upload storage is not usable: %s", exc)
-        except Exception as exc:  # pragma: no cover - depends on the live bucket
-            logger.error(
-                "Upload storage is unavailable at startup (%s).", type(exc).__name__
-            )
+    verify_storage_backend_at_startup()
 
     start_rate_limit_cleanup()
     logger.info(
