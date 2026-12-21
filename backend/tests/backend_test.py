@@ -172,6 +172,13 @@ class TestDocuments:
 
 
 # --- AI ---
+# These are end-to-end checks against a real model server. Unit coverage for
+# provider retries/fallback/JSON behavior lives in test_ai_provider.py and runs
+# in CI without external credentials or a local Ollama process.
+@pytest.mark.skipif(
+    os.environ.get("RUN_LIVE_AI_TESTS") != "1",
+    reason="requires an explicitly configured live AI provider",
+)
 class TestAI:
     def test_generate_summary(self, admin_session, uploaded_doc_id):
         r = admin_session.post(f"{API}/ai/summary",
