@@ -17,7 +17,7 @@ _original_session_request = requests.Session.request
 
 def _session_request_with_same_origin(self, method, url, **kwargs):
     headers = kwargs.setdefault("headers", {})
-    headers.setdefault("Origin", os.environ.get("TEST_ORIGIN", "http://127.0.0.1:8001"))
+    headers.setdefault("Origin", os.environ.get("TEST_ORIGIN", "http://localhost:8001"))
     return _original_session_request(self, method, url, **kwargs)
 
 
