@@ -10577,7 +10577,7 @@ CLIENT_IP_DIAGNOSTIC_REGISTERED = register_client_ip_diagnostic(api_router)
 def _runtime_dependency_status() -> Dict[str, Any]:
     is_production = (os.environ.get("APP_ENV") or "development").lower() == "production"
     database_status = "ok" if HAS_REAL_SUPABASE else "local-fallback"
-    ai_status = "configured" if (OPENROUTER_API_KEY or OPENAI_API_KEY or OPENAI_BASE_URL) else "degraded"
+    ai_status = "configured" if _ai_provider_configured() else "degraded"
     jwt_status = "configured" if os.environ.get("JWT_SECRET") else ("not-required" if not is_production else "missing")
     # Readiness must describe the backend that will actually receive uploads.
     # A local directory existing says nothing about Supabase Storage availability.
