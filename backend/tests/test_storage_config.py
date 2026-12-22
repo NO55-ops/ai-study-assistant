@@ -115,6 +115,11 @@ class _FakeStorage:
 def _install(monkeypatch, fake):
     monkeypatch.setattr(backend_server, "_STORAGE_BUCKET_READY", False)
     monkeypatch.setattr(backend_server, "_storage_client", lambda: fake)
+    response = SimpleNamespace(
+        raise_for_status=lambda: None,
+        json=lambda: {"id": "documents", "public": bool(fake.bucket.public)},
+    )
+    monkeypatch.setattr(backend_server.requests, "get", lambda *args, **kwargs: response)
     return fake
 
 
