@@ -115,11 +115,19 @@ class _FakeStorage:
 def _install(monkeypatch, fake):
     monkeypatch.setattr(backend_server, "_STORAGE_BUCKET_READY", False)
     monkeypatch.setattr(backend_server, "_storage_client", lambda: fake)
-    response = SimpleNamespace(
-        raise_for_status=lambda: None,
-        json=lambda: {"id": "documents", "public": bool(fake.bucket.public)},
-    )
-    monkeypatch.setattr(backend_server.requests, "get", lambda *args, **kwargs: response)
+    def _get(*args, **kwargs):
+        if fake.get_error is not None:
+            raise fake.get_error
+        data = {"id": "documents"}
+        if hasattr(fake.bucket, "public"):
+            data["public"] = bool(fake.bucket.public)
+        response = SimpleNamespace(
+            raise_for_status=lambda: None,
+            json=lambda: data,
+        )
+        return response
+
+    monkeypatch.setattr(backend_server.requests, "get", _get)
     return fake
 
 
@@ -129,7 +137,7 @@ def test_a_created_bucket_is_verified_private(monkeypatch):
     assert backend_server.ensure_storage_bucket() is True
 
     assert fake.create_options == [{"public": False}]
-    assert fake.get_calls == 1
+    assert fake.get_calls == 0
     assert backend_server._STORAGE_BUCKET_READY is True
 
 
