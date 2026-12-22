@@ -2797,7 +2797,7 @@ def _storage_error_is_already_exists(exc: Exception) -> bool:
 
 def _storage_bucket_privacy(bucket: Any) -> Optional[bool]:
     """True when the bucket is private, None when that cannot be read."""
-    public = getattr(bucket, "public", None)
+    public = bucket.get("public") if isinstance(bucket, dict) else getattr(bucket, "public", None)
     if isinstance(public, bool):
         return not public
     return None
