@@ -146,6 +146,11 @@ def remote_storage(monkeypatch):
     monkeypatch.setattr(backend_server, "SUPABASE_STORAGE_BUCKET", BUCKET)
     monkeypatch.setattr(backend_server, "_STORAGE_BUCKET_READY", False)
     monkeypatch.setattr(backend_server, "supabase", _fake_supabase(storage))
+    response = SimpleNamespace(
+        raise_for_status=lambda: None,
+        json=lambda: {"id": BUCKET, "public": False},
+    )
+    monkeypatch.setattr(backend_server.requests, "get", lambda *args, **kwargs: response)
     return storage
 
 
