@@ -7,15 +7,23 @@ import ProtectedRoute from './components/ProtectedRoute';
 import Navbar from './components/Navbar';
 import NotesWidget from './components/NotesWidget';
 import Login from './pages/Login';
+import ForgotPassword from './pages/ForgotPassword';
+import ResetPassword from './pages/ResetPassword';
 import Onboarding from './pages/Onboarding';
 import Dashboard from './pages/Dashboard';
 import Planner from './pages/Planner';
+import ConceptMaps from './pages/ConceptMaps';
+import ConceptMapView from './pages/ConceptMapView';
+import RevisionWorkspace from './pages/RevisionWorkspace';
 import Upload from './pages/Upload';
 import Documents from './pages/Documents';
 import DocumentView from './pages/DocumentView';
 import KnowledgeGraph from './pages/KnowledgeGraph';
 import Tutor from './pages/Tutor';
 import Quiz from './pages/Quiz';
+import Tests from './pages/Tests';
+import QuestionBank from './pages/QuestionBank';
+import Revision from './pages/Revision';
 import Flashcards from './pages/Flashcards';
 import Notes from './pages/Notes';
 import Settings from './pages/Settings';
@@ -71,6 +79,8 @@ function App() {
           <GlobalNotesWidget />
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route
             path="/onboarding"
             element={
@@ -134,6 +144,33 @@ function App() {
             }
           />
           <Route
+            path="/documents/:id/revise"
+            element={
+              <ProtectedRoute>
+                <Navbar />
+                <RevisionWorkspace />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/concept-maps"
+            element={
+              <ProtectedRoute>
+                <Navbar />
+                <ConceptMaps />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/concept-maps/:id"
+            element={
+              <ProtectedRoute>
+                <Navbar />
+                <ConceptMapView />
+              </ProtectedRoute>
+            }
+          />
+          <Route
             path="/tutor"
             element={
               <ProtectedRoute>
@@ -147,7 +184,34 @@ function App() {
             element={
               <ProtectedRoute>
                 <Navbar />
-                <Quiz />
+                <Quiz enableDraft />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/tests"
+            element={
+              <ProtectedRoute>
+                <Navbar />
+                <Tests />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/question-bank"
+            element={
+              <ProtectedRoute>
+                <Navbar />
+                <QuestionBank />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/revision"
+            element={
+              <ProtectedRoute>
+                <Navbar />
+                <Revision />
               </ProtectedRoute>
             }
           />
@@ -166,6 +230,15 @@ function App() {
               <ProtectedRoute>
                 <Navbar />
                 <Library />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/library/question-bank"
+            element={
+              <ProtectedRoute>
+                <Navbar />
+                <QuestionBank />
               </ProtectedRoute>
             }
           />

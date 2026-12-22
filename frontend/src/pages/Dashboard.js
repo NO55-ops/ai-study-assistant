@@ -2,8 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { dashboardService, progressService } from '../services/api';
 import { Link } from 'react-router-dom';
-import { FileText, BookOpen, Brain, Award, TrendingUp, Calendar, Flame, NotebookPen, Target, CheckCircle2 } from 'lucide-react';
+import { FileText, BookOpen, Brain, Award, TrendingUp, Calendar, Flame, NotebookPen, Target, CheckCircle2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import { PROGRESS } from '../constants/testIds';
+
+const formatMinutes = (value) => {
+  const minutes = Math.max(0, Math.round(Number(value) || 0));
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  if (!hours) return `${minutes}m`;
+  return remainder ? `${hours}h ${remainder}m` : `${hours}h`;
+};
 
 const Dashboard = () => {
   const { user } = useAuth();
@@ -48,6 +57,10 @@ const Dashboard = () => {
   const analyticsSummary = analytics || {};
   const dailyGoal = summary.daily_goal || analyticsSummary.daily_goal || { goal_minutes: 60, minutes_completed: 0, minutes_remaining: 60, progress_percent: 0, goal_reached: false };
   const weeklyActivity = summary.weekly_activity || analyticsSummary.weekly_activity || [];
+  const weeklySummary = summary.weekly_summary || {};
+  const weeklyGoalPercent = Math.min(100, Math.max(0, Math.round(Number(weeklySummary.goal_percent) || 0)));
+  const quizPerformance = stats.quiz_performance || {};
+  const weakTopics = quizPerformance.weak_topics || [];
   const recentActivity = summary.recent_activity || [];
   const activeDays = summary.active_days || [];
   const mockExamHistory = analyticsSummary.mock_exam_history || [];
@@ -120,7 +133,9 @@ const Dashboard = () => {
             <h3 className="text-3xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
               {stats.quizzes_taken || 0}
             </h3>
-            <p className="text-sm text-[#0A0A0A] mt-1">Quizzes completed</p>
+            <p className="text-sm text-[#0A0A0A] mt-1">
+              Quizzes completed · {stats.quiz_accuracy_percent || 0}% accuracy
+            </p>
           </div>
 
           <div className="card animate-fade-up stagger-4" data-testid="study-time-card">
@@ -221,6 +236,61 @@ const Dashboard = () => {
                 <span className="font-bold">{dailyGoal.minutes_remaining || 0} minutes</span>
               </div>
             </div>
+          </div>
+
+          <div className="card animate-fade-up stagger-7" data-testid={PROGRESS.quizPerformanceCard}>
+            <div className="flex items-center justify-between mb-5">
+              <div>
+                <p className="text-xs uppercase tracking-[0.2em] text-[#0A0A0A]/70">Quiz accuracy</p>
+                <h2 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                  Focus areas
+                </h2>
+              </div>
+              <div className="w-12 h-12 bg-[#CDB4DB] rounded-xl flex items-center justify-center border-2 border-[#0A0A0A]">
+                <Target className="w-6 h-6 text-[#0A0A0A]" strokeWidth={2.5} />
+              </div>
+            </div>
+
+            <div className="flex items-end justify-between mb-3">
+              <p className="text-4xl font-black text-[#0A0A0A]" data-testid={PROGRESS.quizAccuracyValue}>
+                {quizPerformance.accuracy_percent || 0}%
+              </p>
+              <p className="text-sm text-[#0A0A0A]">
+                {quizPerformance.attempts || 0} {quizPerformance.attempts === 1 ? 'attempt' : 'attempts'}
+              </p>
+            </div>
+
+            <div className="h-3 bg-[#F2E8CF] border-2 border-[#0A0A0A] rounded-full overflow-hidden mb-5">
+              <div
+                className="h-full bg-[#CDB4DB]"
+                style={{ width: `${Math.min(100, quizPerformance.accuracy_percent || 0)}%` }}
+              />
+            </div>
+
+            <p className="text-xs uppercase tracking-[0.15em] text-[#0A0A0A]/60 mb-2">Weakest topics</p>
+            {weakTopics.length > 0 ? (
+              <div className="space-y-2" data-testid={PROGRESS.quizWeakTopics}>
+                {weakTopics.slice(0, 3).map((topic) => (
+                  <div
+                    key={topic.topic}
+                    className="flex items-center justify-between p-2 rounded-lg border-2 border-[#0A0A0A] bg-[#FDFBF7]"
+                  >
+                    <span className="text-sm font-semibold text-[#0A0A0A] truncate">{topic.topic}</span>
+                    <span className="text-xs font-bold text-[#0A0A0A]">{topic.accuracy_percent}%</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-[#0A0A0A]">
+                {quizPerformance.attempts
+                  ? 'No weak topics yet — keep practising.'
+                  : 'Finish a quiz to see your focus areas.'}
+              </p>
+            )}
+
+            <Link to="/revision" className="text-sm font-semibold text-[#FF5722] underline mt-4 inline-block" data-testid="revision-dashboard-link">
+              Open your revision plan
+            </Link>
           </div>
 
           <div className="card animate-fade-up stagger-7" data-testid="recent-study-card">
@@ -342,6 +412,46 @@ const Dashboard = () => {
             <div className="flex items-center gap-2 text-sm text-[#0A0A0A]">
               <span className="inline-block w-3 h-3 rounded-sm bg-[#FF5722] border border-[#0A0A0A]" /> Active day
             </div>
+          </div>
+
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6" data-testid={PROGRESS.weeklySummary}>
+            <div className="p-3 rounded-xl bg-[#FDFBF7] border-2 border-[#0A0A0A]">
+              <p className="text-xs uppercase tracking-[0.15em] text-[#0A0A0A]/60">This week</p>
+              <p className="text-2xl font-black text-[#0A0A0A]">{formatMinutes(weeklySummary.total_minutes)}</p>
+            </div>
+            <div className="p-3 rounded-xl bg-[#FDFBF7] border-2 border-[#0A0A0A]">
+              <p className="text-xs uppercase tracking-[0.15em] text-[#0A0A0A]/60">Active days</p>
+              <p className="text-2xl font-black text-[#0A0A0A]">{weeklySummary.active_days || 0}/{weeklySummary.total_days || 7}</p>
+            </div>
+            <div className="p-3 rounded-xl bg-[#FDFBF7] border-2 border-[#0A0A0A]">
+              <p className="text-xs uppercase tracking-[0.15em] text-[#0A0A0A]/60">Avg / active day</p>
+              <p className="text-2xl font-black text-[#0A0A0A]">{formatMinutes(weeklySummary.average_minutes_per_active_day)}</p>
+            </div>
+            <div className="p-3 rounded-xl bg-[#FDFBF7] border-2 border-[#0A0A0A]">
+              <p className="text-xs uppercase tracking-[0.15em] text-[#0A0A0A]/60">Daily goals met</p>
+              <p className="text-2xl font-black text-[#0A0A0A]">{weeklySummary.goal_days_met || 0}/{weeklySummary.total_days || 7}</p>
+            </div>
+          </div>
+
+          <div className="mb-6">
+            <div className="flex items-center justify-between text-sm font-semibold text-[#0A0A0A] mb-2">
+              <span>Weekly goal progress</span>
+              <span>
+                {formatMinutes(weeklySummary.total_minutes)} of {formatMinutes(weeklySummary.weekly_goal_minutes)}
+              </span>
+            </div>
+            <div
+              className="h-3 bg-[#F2E8CF] border-2 border-[#0A0A0A] rounded-full overflow-hidden"
+              data-testid={PROGRESS.weeklyGoalBar}
+            >
+              <div className="h-full bg-[#A2D2FF]" style={{ width: `${weeklyGoalPercent}%` }} />
+            </div>
+            <p className="text-xs text-[#0A0A0A]/70 mt-2">
+              {weeklySummary.goal_days_met || 0} of {weeklySummary.total_days || 7} daily goals met
+              {weeklySummary.best_day
+                ? ` \u00b7 Best day ${weeklySummary.best_day.day} (${formatMinutes(weeklySummary.best_day.minutes)})`
+                : ''}
+            </p>
           </div>
 
           <div className="grid grid-cols-7 gap-2">
@@ -468,6 +578,16 @@ const Dashboard = () => {
                 <Brain className="w-8 h-8 text-[#CDB4DB] mb-3" strokeWidth={2.5} />
                 <h3 className="font-bold text-[#0A0A0A] mb-1">Take Quiz</h3>
                 <p className="text-sm text-[#0A0A0A]">Test your knowledge</p>
+              </Link>
+
+              <Link
+                to="/revision"
+                className="p-6 bg-[#FDFBF7] rounded-xl border-2 border-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow transition-all"
+                data-testid="revision-action-btn"
+              >
+                <Sparkles className="w-8 h-8 text-[#FF865E] mb-3" strokeWidth={2.5} />
+                <h3 className="font-bold text-[#0A0A0A] mb-1">Revise</h3>
+                <p className="text-sm text-[#0A0A0A]">Fix weak topics</p>
               </Link>
 
               <Link

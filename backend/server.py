@@ -1,5 +1,5 @@
-from fastapi import FastAPI, APIRouter, File, UploadFile, Request, HTTPException, Response, Header, Query
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, APIRouter, BackgroundTasks, File, UploadFile, Request, HTTPException, Response, Header, Query
+from fastapi.responses import JSONResponse, StreamingResponse
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 
@@ -28,6 +28,13 @@ import requests
 import io
 import re
 import copy
+import hashlib
+import ipaddress
+import secrets
+import asyncio
+import threading
+import time
+import httpx
 from PyPDF2 import PdfReader
 from docx import Document as DocxDocument
 from pptx import Presentation
@@ -38,6 +45,12 @@ import secrets
 import httpx
 
 api_router = APIRouter(prefix="/api")
+
+import ai_provider
+import concept_maps
+import planner
+import question_bank
+import revision_topic_contract
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
@@ -301,6 +314,99 @@ def strip_markdown_fences(text: Optional[str]) -> str:
     return cleaned.strip()
 
 
+QUIZ_QUESTION_TYPES = {"multiple_choice", "true_false", "short_answer", "fill_in_blank"}
+MAX_QUIZ_QUESTIONS = 8
+QUIZ_WEAK_TOPIC_THRESHOLD_PERCENT = 70
+QUIZ_WEAK_TOPIC_MIN_QUESTIONS = 2
+
+
+def _normalize_quiz_question_text(value: Any) -> str:
+    return re.sub(r"\s+", " ", str(value or "")).strip().lower()
+
+
+def normalize_quiz_answer_text(value: Any) -> str:
+    """Case-, punctuation- and whitespace-insensitive form used when grading."""
+    text = str(value or "").strip().lower().replace("\u2019", "'")
+    text = re.sub(r"[^\w\s'./-]", " ", text)
+    text = re.sub(r"\s+", " ", text)
+    return text.strip()
+
+
+def _quiz_question_expected_answers(question: Dict[str, Any]) -> set:
+    """Every accepted spelling of a question's correct answer."""
+    if not isinstance(question, dict):
+        return set()
+
+    q_type = str(question.get("type") or "").strip().lower()
+    correct_answer = question.get("correct_answer")
+    expected = set()
+
+    if q_type == "multiple_choice":
+        options = question.get("options") or []
+        label = str(correct_answer or "").strip().upper()
+        if label in {"A", "B", "C", "D"}:
+            option_index = ord(label) - ord("A")
+            if 0 <= option_index < len(options):
+                expected.add(normalize_quiz_answer_text(options[option_index]))
+            expected.add(label.lower())
+        else:
+            expected.add(normalize_quiz_answer_text(correct_answer))
+        return {value for value in expected if value}
+
+    if q_type == "true_false":
+        label = str(correct_answer or "").strip().lower()
+        expected.update({"true", "a", "yes"} if label in {"true", "a", "yes", "correct"} else {"false", "b", "no"})
+        return expected
+
+    raw_answer = str(question.get("answer") or correct_answer or "").strip()
+    for part in re.split(r"[|;]", raw_answer):
+        normalized = normalize_quiz_answer_text(part)
+        if normalized:
+            expected.add(normalized)
+    return expected
+
+
+def _quiz_canonical_answer(question: Dict[str, Any]) -> str:
+    """Human-readable correct answer, shown in result feedback."""
+    if not isinstance(question, dict):
+        return ""
+    q_type = str(question.get("type") or "").strip().lower()
+    if q_type == "multiple_choice":
+        return str(question.get("correct_answer") or "").strip()
+    if q_type == "true_false":
+        label = str(question.get("correct_answer") or "").strip().lower()
+        return "True" if label in {"true", "a"} else "False"
+    return str(question.get("answer") or question.get("correct_answer") or "").strip()
+
+
+def quiz_answer_is_correct(question: Dict[str, Any], given_answer: Any) -> bool:
+    normalized = normalize_quiz_answer_text(given_answer)
+    if not normalized:
+        return False
+    expected = _quiz_question_expected_answers(question)
+    if not expected:
+        return False
+    if normalized in expected:
+        return True
+    # Short answers are typed by hand, so accept the expected phrase when it
+    # appears inside a fuller sentence.
+    q_type = str((question or {}).get("type") or "").strip().lower()
+    if q_type in {"short_answer", "fill_in_blank"}:
+        return any(len(candidate) >= 3 and candidate in normalized for candidate in expected)
+    return False
+
+
+def _with_accuracy(bucket: Dict[str, Any]) -> Dict[str, Any]:
+    questions = int(bucket.get("questions") or 0)
+    correct = int(bucket.get("correct") or 0)
+    return {
+        "topic": bucket.get("topic") or "General",
+        "questions": questions,
+        "correct": correct,
+        "accuracy_percent": round((correct / questions) * 100) if questions else 0,
+    }
+
+
 def validate_quiz_payload(payload: Any) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Quiz response must be a JSON object.")
@@ -310,7 +416,7 @@ def validate_quiz_payload(payload: Any) -> Dict[str, Any]:
         raise ValueError("Quiz response must include a non-empty 'questions' array.")
 
     cleaned_questions: List[Dict[str, Any]] = []
-    allowed_question_types = {"multiple_choice", "true_false", "short_answer"}
+    allowed_question_types = {"multiple_choice", "true_false", "short_answer", "fill_in_blank"}
 
     for index, item in enumerate(questions, start=1):
         if not isinstance(item, dict):
@@ -374,7 +480,7 @@ def validate_quiz_payload(payload: Any) -> Dict[str, Any]:
         if not answer:
             raise ValueError(f"Question {index} is missing the answer for a short-answer question.")
         cleaned_questions.append({
-            "type": "short_answer",
+            "type": q_type,
             "question": question_text,
             "answer": answer,
             "explanation": explanation,
@@ -383,6 +489,193 @@ def validate_quiz_payload(payload: Any) -> Dict[str, Any]:
     return {"questions": cleaned_questions}
 
 
+def grade_quiz_submission(quiz_data: Any, answers: Any) -> Dict[str, Any]:
+    """Grade a submitted quiz, returning per-question feedback and topic accuracy."""
+    questions = quiz_data.get("questions") if isinstance(quiz_data, dict) else None
+    if not isinstance(questions, list):
+        questions = []
+
+    if isinstance(answers, list):
+        answer_map = {str(index): value for index, value in enumerate(answers)}
+    elif isinstance(answers, dict):
+        answer_map = {str(key): value for key, value in answers.items()}
+    else:
+        answer_map = {}
+
+    graded_questions: List[Dict[str, Any]] = []
+    topic_totals: Dict[str, Dict[str, Any]] = {}
+    correct_count = 0
+    answered_count = 0
+
+    for index, question in enumerate(questions):
+        if not isinstance(question, dict):
+            continue
+
+        given_answer = answer_map.get(str(index))
+        given_text = "" if given_answer is None else str(given_answer).strip()
+        if given_text:
+            answered_count += 1
+
+        is_correct = quiz_answer_is_correct(question, given_text)
+        if is_correct:
+            correct_count += 1
+
+        topic = str(question.get("topic") or "General").strip() or "General"
+        bucket = topic_totals.setdefault(topic, {"topic": topic, "questions": 0, "correct": 0})
+        bucket["questions"] += 1
+        if is_correct:
+            bucket["correct"] += 1
+
+        graded_questions.append({
+            "index": index,
+            "type": question.get("type") or "multiple_choice",
+            "question": question.get("question") or "",
+            "topic": topic,
+            "given_answer": given_text,
+            "correct_answer": _quiz_canonical_answer(question),
+            "is_correct": is_correct,
+            "explanation": question.get("explanation") or "",
+        })
+
+    total_questions = len(graded_questions)
+    by_topic = sorted(
+        (_with_accuracy(bucket) for bucket in topic_totals.values()),
+        key=lambda row: (row["accuracy_percent"], -row["questions"], row["topic"]),
+    )
+    weak_topics = [
+        row for row in by_topic
+        if row["questions"] >= QUIZ_WEAK_TOPIC_MIN_QUESTIONS
+        and row["accuracy_percent"] < QUIZ_WEAK_TOPIC_THRESHOLD_PERCENT
+    ][:5]
+
+    return {
+        "total_questions": total_questions,
+        "answered": answered_count,
+        "correct": correct_count,
+        "incorrect": total_questions - correct_count,
+        "accuracy_percent": round((correct_count / total_questions) * 100) if total_questions else 0,
+        "questions": graded_questions,
+        "by_topic": by_topic,
+        "weak_topics": weak_topics,
+    }
+
+
+def build_quiz_performance_summary(results: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Aggregate saved quiz results into overall accuracy and weak topics."""
+    attempts = [row for row in (results or []) if isinstance(row, dict)]
+    total_questions = 0
+    total_correct = 0
+    topic_totals: Dict[str, Dict[str, Any]] = {}
+
+    for attempt in attempts:
+        total_questions += int(attempt.get("total_questions") or 0)
+        total_correct += int(attempt.get("correct") or 0)
+        for row in attempt.get("by_topic") or []:
+            if not isinstance(row, dict):
+                continue
+            topic = str(row.get("topic") or "General")
+            bucket = topic_totals.setdefault(topic, {"topic": topic, "questions": 0, "correct": 0})
+            bucket["questions"] += int(row.get("questions") or 0)
+            bucket["correct"] += int(row.get("correct") or 0)
+
+    by_topic = sorted(
+        (_with_accuracy(bucket) for bucket in topic_totals.values()),
+        key=lambda row: (row["accuracy_percent"], -row["questions"], row["topic"]),
+    )
+    measured_topics = [row for row in by_topic if row["questions"] >= QUIZ_WEAK_TOPIC_MIN_QUESTIONS]
+    recent_attempts = sorted(attempts, key=lambda row: str(row.get("created_at") or ""), reverse=True)[:5]
+
+    return {
+        "attempts": len(attempts),
+        "total_questions": total_questions,
+        "correct_answers": total_correct,
+        "accuracy_percent": round((total_correct / total_questions) * 100) if total_questions else 0,
+        "by_topic": by_topic,
+        "weak_topics": [
+            row for row in measured_topics if row["accuracy_percent"] < QUIZ_WEAK_TOPIC_THRESHOLD_PERCENT
+        ][:5],
+        "strongest_topics": sorted(measured_topics, key=lambda row: (-row["accuracy_percent"], -row["questions"]))[:3],
+        "recent_attempts": [
+            {
+                "quiz_id": attempt.get("quiz_id"),
+                "accuracy_percent": attempt.get("accuracy_percent") or 0,
+                "total_questions": attempt.get("total_questions") or 0,
+                "correct": attempt.get("correct") or 0,
+                "difficulty": attempt.get("difficulty") or "medium",
+                "created_at": attempt.get("created_at"),
+            }
+            for attempt in recent_attempts
+        ],
+        "last_attempt_at": recent_attempts[0].get("created_at") if recent_attempts else None,
+    }
+
+
+def sanitize_quiz_payload(payload: Any, max_questions: int = MAX_QUIZ_QUESTIONS) -> Dict[str, Any]:
+    """Validate questions one at a time so one bad item cannot fail a whole quiz.
+
+    Unsupported, ambiguous, unanswerable and duplicate questions are dropped rather
+    than rejecting the entire generated quiz.
+    """
+    if not isinstance(payload, dict):
+        raise ValueError("Quiz response must be a JSON object.")
+    raw_questions = payload.get("questions")
+    if not isinstance(raw_questions, list) or not raw_questions:
+        raise ValueError("Quiz response must include a non-empty 'questions' array.")
+
+    cleaned_questions: List[Dict[str, Any]] = []
+    seen_questions = set()
+    rejection_reasons: List[str] = []
+
+    for item in raw_questions:
+        try:
+            validated = validate_quiz_payload({"questions": [item]})["questions"][0]
+        except ValueError as exc:
+            rejection_reasons.append(str(exc))
+            continue
+
+        fingerprint = _normalize_quiz_question_text(validated.get("question"))
+        if not fingerprint or fingerprint in seen_questions:
+            rejection_reasons.append("duplicate or empty question")
+            continue
+
+        if validated["type"] == "multiple_choice":
+            option_keys = [normalize_quiz_answer_text(option) for option in validated.get("options") or []]
+            if len(set(option_keys)) != len(option_keys):
+                rejection_reasons.append("duplicate answer options")
+                continue
+
+        seen_questions.add(fingerprint)
+        topic = str(item.get("topic") or "").strip() if isinstance(item, dict) else ""
+        if topic:
+            validated["topic"] = topic[:80]
+        cleaned_questions.append(validated)
+        if len(cleaned_questions) >= max_questions:
+            break
+
+    if not cleaned_questions:
+        reason = rejection_reasons[0] if rejection_reasons else "no usable questions"
+        raise ValueError(f"The AI did not return any usable quiz questions ({reason}).")
+    return {"questions": cleaned_questions}
+
+
+async def _get_user_quiz_results(user_id: str, limit: int = 200) -> List[Dict[str, Any]]:
+    try:
+        rows = await db.quiz_results.find({"user_id": user_id}).sort([("created_at", -1)]).to_list(limit)
+    except Exception:
+        # The quiz_results table may not exist yet; performance data is then empty.
+        return []
+    normalized_rows: List[Dict[str, Any]] = []
+    for row in rows:
+        if not row:
+            continue
+        normalized_row = normalize_supabase_id(row) or dict(row)
+        normalized_row.pop("_id", None)
+        normalized_rows.append(normalized_row)
+    return normalized_rows
+
+
+async def _get_user_quiz_performance(user_id: str) -> Dict[str, Any]:
+    return build_quiz_performance_summary(await _get_user_quiz_results(user_id))
 def prepare_mock_exam_payload(payload: Any) -> Dict[str, Any]:
     if not isinstance(payload, dict):
         raise ValueError("Mock exam payload must be a JSON object.")
@@ -731,7 +1024,7 @@ async def mark_exam_answer_route(payload: Dict[str, Any]):
 
 
 @api_router.post("/ai/mock-exam")
-async def generate_mock_exam(req: Dict[str, Any], request: Request):
+async def generate_ai_mock_exam(req: Dict[str, Any], request: Request):
     user = await get_current_user(request)
     payload = prepare_mock_exam_payload(req)
     doc = await db.documents.find_one({"id": payload["document_id"], "user_id": user["id"], "is_deleted": False})
@@ -822,13 +1115,13 @@ Return JSON in this exact shape:
     return exam_doc
 
 
-class MockExamSubmitRequest(BaseModel):
+class AIMockExamSubmitRequest(BaseModel):
     exam_id: str
     answers: Dict[str, Any]
 
 
 @api_router.post("/mock-exams/submit")
-async def submit_mock_exam(req: MockExamSubmitRequest, request: Request):
+async def submit_mock_exam(req: AIMockExamSubmitRequest, request: Request):
     user = await get_current_user(request)
     exam = next((item for item in MEMORY_STORE.get("mock_exams", []) if str(item.get("id")) == str(req.exam_id) and str(item.get("user_id")) == str(user["id"])), None)
     if not exam:
@@ -1808,6 +2101,12 @@ class MemoryQueryBuilder:
             payload = dict(self.payload or {})
             if "id" not in payload and "_id" not in payload:
                 payload["id"] = str(uuid.uuid4())
+            row_id = payload.get("id", payload.get("_id"))
+            if row_id is not None and any(
+                str(existing.get("id", existing.get("_id"))) == str(row_id) for existing in rows
+            ):
+                # Mirror the primary-key constraint of the real database.
+                raise ValueError("duplicate key value violates unique constraint")
             rows.append(dict(payload))
             return MemoryResult(data=[dict(payload)])
 
@@ -2018,11 +2317,16 @@ class SupabaseDatabase:
     question_set_questions = SupabaseCollection("question_set_questions")
     flashcard_sets = SupabaseCollection("flashcard_sets")
     study_plans = SupabaseCollection("study_plans")
+    study_plan_sessions = SupabaseCollection("study_plan_sessions")
+    concept_maps = SupabaseCollection("concept_maps")
     study_sessions = SupabaseCollection("study_sessions")
+    quiz_results = SupabaseCollection("quiz_results")
+    mock_exams = SupabaseCollection("mock_exams")
+    mock_exam_attempts = SupabaseCollection("mock_exam_attempts")
+    revision_sessions = SupabaseCollection("revision_sessions")
+    revision_recommendations = SupabaseCollection("revision_recommendations")
     streaks = SupabaseCollection("streaks")
     notes = SupabaseCollection("notes")
-    concept_maps = SupabaseCollection("concept_maps")
-    concept_map_progress = SupabaseCollection("concept_map_progress")
     library_qualifications = SupabaseCollection("library_qualifications")
     library_subjects = SupabaseCollection("library_subjects")
     library_topics = SupabaseCollection("library_topics")
@@ -2262,11 +2566,6 @@ def save_concept_map_progress(user_id: str, payload: Dict[str, Any]) -> Dict[str
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
     MEMORY_STORE.setdefault("concept_map_progress", []).append(record)
-    try:
-        if hasattr(db, "concept_map_progress"):
-            _schedule_db_insert(db.concept_map_progress.insert_one(record))
-    except Exception:
-        pass
     return record
 
 
@@ -2320,124 +2619,395 @@ ALLOWED_UPLOAD_MIME_TYPES = {
 }
 
 # AI provider configuration
-OPENROUTER_API_KEY = os.environ.get("OPENROUTER_API_KEY")
-OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
-OPENAI_BASE_URL = os.environ.get("OPENAI_BASE_URL")
+# Profiles, timeouts, retries and fallback live in ai_provider.py. The names
+# below are kept for compatibility with the rest of the module and the startup log.
+AI_PROFILES = ai_provider.build_profiles()
+if not AI_PROFILES:
+    raise RuntimeError("No AI provider profile could be resolved.")
+PRIMARY_AI_PROFILE = AI_PROFILES[0]
+OPENAI_MODEL = PRIMARY_AI_PROFILE.model
+OPENAI_BASE_URL = PRIMARY_AI_PROFILE.base_url
+OPENAI_API_KEY = PRIMARY_AI_PROFILE.api_key
+openai_client = ai_provider.create_client(PRIMARY_AI_PROFILE)
+ai_client = ai_provider.AIProvider(AI_PROFILES, primary_client=openai_client)
 
-if OPENROUTER_API_KEY:
-    OPENAI_API_KEY = OPENROUTER_API_KEY
-    OPENAI_BASE_URL = "https://openrouter.ai/api/v1"
-    OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "openrouter/free")
-elif OPENAI_BASE_URL:
-    OPENAI_MODEL = os.environ.get("OPENAI_MODEL", os.environ.get("OLLAMA_MODEL", "gemma4:12b"))
-else:
-    OPENAI_API_KEY = OPENAI_API_KEY or "ollama"
-    OPENAI_BASE_URL = "http://localhost:11434/v1"
-    OPENAI_MODEL = os.environ.get("OPENAI_MODEL", os.environ.get("OLLAMA_MODEL", "gemma4:12b"))
-
-openai_client = AsyncOpenAI(
-    base_url=OPENAI_BASE_URL,
-    api_key=OPENAI_API_KEY,
-)
+if OPENAI_MODEL == ai_provider.DEFAULT_OPENROUTER_MODEL:
+    logger.warning(
+        "OPENAI_MODEL is the placeholder %r. Set a real model id for reliable AI output.",
+        OPENAI_MODEL,
+    )
 
 # Cookie security configuration: set COOKIE_SECURE=1 in production to force Secure cookies
 COOKIE_SECURE = os.environ.get("COOKIE_SECURE", "0").lower() in ("1", "true", "yes")
 COOKIE_SAMESITE = "none" if COOKIE_SECURE else "lax"
 
+# Password reset configuration
+# RESEND_API_KEY and PASSWORD_RESET_FROM are required for reset emails to be sent;
+# FRONTEND_URL is used to build the reset link that is emailed to the user.
+RESEND_API_KEY = os.environ.get("RESEND_API_KEY", "").strip()
+PASSWORD_RESET_FROM = os.environ.get("PASSWORD_RESET_FROM", "").strip()
+FRONTEND_URL = os.environ.get(
+    "FRONTEND_URL", "https://ai-study-assistant-beryl-alpha.vercel.app"
+).strip().rstrip("/")
+RESEND_EMAILS_ENDPOINT = "https://api.resend.com/emails"
+RESEND_REQUEST_TIMEOUT_SECONDS = 10.0
+PASSWORD_RESET_TOKEN_TTL_MINUTES = 30
+PASSWORD_RESET_TOKEN_MIN_LENGTH = 16
+PASSWORD_RESET_TOKEN_MAX_LENGTH = 256
+PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS = 60
+PASSWORD_RESET_EMAIL_MAX_PER_WINDOW = 5
+PASSWORD_RESET_IP_MAX_PER_WINDOW = 20
+PASSWORD_RESET_RATE_WINDOW_SECONDS = 3600
+PASSWORD_RESET_RATE_MAX_BUCKETS = 5000
+PASSWORD_MIN_LENGTH = 8
+PASSWORD_MAX_LENGTH = 72
+
+
+# Upload limits: bound the request body before it is buffered or parsed, and
+# only accept formats the text extractor understands.
+def _int_env(name: str, default: int, minimum: int = 1) -> int:
+    try:
+        value = int(os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+    return value if value >= minimum else default
+
+
+MAX_UPLOAD_BYTES = _int_env("MAX_UPLOAD_BYTES", 25 * 1024 * 1024)
+UPLOAD_READ_CHUNK_BYTES = 1024 * 1024
+ALLOWED_UPLOAD_EXTENSIONS = frozenset({"pdf", "docx", "pptx", "txt", "md"})
+UPLOAD_CONTENT_TYPES = {
+    "pdf": "application/pdf",
+    "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "txt": "text/plain",
+    "md": "text/plain",
+}
+
+
+def _upload_extension(filename: str) -> str:
+    name = str(filename or "").strip()
+    if "." not in name:
+        return ""
+    return name.rsplit(".", 1)[1].strip().lower()
+
+
+def _sanitize_upload_filename(filename: Any) -> str:
+    """Keep a display name that is safe in a header and on disk."""
+    name = str(filename or "").replace("\\", "/")
+    name = name.rsplit("/", 1)[-1].strip()
+    name = re.sub(r"[^A-Za-z0-9._ -]", "_", name)
+    name = re.sub(r"\s+", " ", name).strip(" .")
+    return name[:200] or "document"
+
+
+async def _read_upload_with_limit(file: UploadFile, max_bytes: int) -> bytes:
+    """Read an upload in chunks, refusing to buffer more than ``max_bytes``."""
+    chunks: List[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(UPLOAD_READ_CHUNK_BYTES)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"File is too large. The maximum upload size is {max_bytes} bytes.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+# ---------------------------------------------------------------------------
+# Uploaded document storage
+# ---------------------------------------------------------------------------
+# The local filesystem is for development and the test suite. Production sets
+# STORAGE_BACKEND=supabase, which keeps documents in a PRIVATE Supabase Storage
+# bucket: durable across deploys, never served publicly, and only readable
+# through the authenticated API below.
+# See DEPLOYMENT_CHECKLIST.md section 10b for the switch and the rollback.
+STORAGE_BACKEND_RAW = (os.environ.get("STORAGE_BACKEND") or "").strip().lower()
+STORAGE_BACKEND_CHOICES = frozenset({"local", "supabase"})
+STORAGE_BACKEND_INVALID = bool(STORAGE_BACKEND_RAW) and STORAGE_BACKEND_RAW not in STORAGE_BACKEND_CHOICES
+# Only ever used in development: validate_storage_config() refuses to start
+# outside it rather than let a typo send student files to an ephemeral disk.
+STORAGE_BACKEND = STORAGE_BACKEND_RAW if STORAGE_BACKEND_RAW in STORAGE_BACKEND_CHOICES else "local"
+SUPABASE_STORAGE_BUCKET = (os.environ.get("SUPABASE_STORAGE_BUCKET") or "documents").strip()
+_STORAGE_BUCKET_READY = False
+_STORAGE_BUCKET_LOCK = threading.Lock()
+
+if STORAGE_BACKEND_INVALID:
+    logger.warning(
+        "STORAGE_BACKEND is not a supported value; local storage would be used in development only."
+    )
+
+
+class StorageConfigurationError(RuntimeError):
+    """Upload storage is misconfigured, unverifiable, or not private."""
+
+
+def _remote_storage_enabled() -> bool:
+    return STORAGE_BACKEND == "supabase"
+
+
+def validate_storage_config() -> None:
+    """Refuse an unsafe storage selection outside development.
+
+    An unset or unknown STORAGE_BACKEND used to degrade silently to the
+    instance filesystem, so a redeploy deleted the uploads while the rows still
+    pointed at them. Outside development this now fails startup. An explicit
+    ``local`` is still allowed, but logged as a data-loss risk, so the choice is
+    never silent.
+    """
+    app_env = resolve_app_environment()
+    if is_development_environment(app_env):
+        return
+    if STORAGE_BACKEND_INVALID or not STORAGE_BACKEND_RAW:
+        raise RuntimeError(
+            "STORAGE_BACKEND must be set to one of: local, supabase. Refusing to start "
+            "outside development, where an unset or unknown value would write uploads to "
+            "the instance filesystem and lose them on the next deploy."
+        )
+    if STORAGE_BACKEND == "local":
+        logger.warning(
+            "STORAGE_BACKEND=local outside development: uploaded documents live on the "
+            "instance filesystem and are lost when the service is redeployed."
+        )
+
+
+def _storage_client() -> Any:
+    storage = getattr(supabase, "storage", None)
+    if storage is None:
+        raise StorageConfigurationError(
+            "Supabase Storage is not available. Set STORAGE_BACKEND=local in development, "
+            "or configure SUPABASE_URL/SUPABASE_KEY."
+        )
+    return storage
+
+
+def _storage_error_is_already_exists(exc: Exception) -> bool:
+    """True only for a genuine "bucket already exists" response."""
+    status = getattr(exc, "status", None) or getattr(exc, "statusCode", None)
+    if status in (409, "409"):
+        return True
+    text = str(exc).lower()
+    return "already exists" in text or "already been created" in text or "duplicate" in text
+
+
+def _storage_bucket_privacy(bucket: Any) -> Optional[bool]:
+    """True when the bucket is private, None when that cannot be read."""
+    public = getattr(bucket, "public", None)
+    if isinstance(public, bool):
+        return not public
+    return None
+
+
+def _verify_storage_bucket(client: Any) -> None:
+    """Prove the bucket exists AND is private, or refuse to use it."""
+    try:
+        bucket = client.get_bucket(SUPABASE_STORAGE_BUCKET)
+    except Exception as exc:
+        raise StorageConfigurationError(
+            "The upload storage bucket could not be verified after creation. Check that "
+            "the bucket exists and that SUPABASE_KEY may access it."
+        ) from exc
+
+    private = _storage_bucket_privacy(bucket)
+    if private is None:
+        raise StorageConfigurationError(
+            "The upload storage bucket's public/private setting could not be read; "
+            "refusing to store documents without proof that the bucket is private."
+        )
+    if private is False:
+        raise StorageConfigurationError(
+            "The upload storage bucket is PUBLIC. Refusing to store student documents in "
+            "a public bucket; set it to private in Supabase Storage settings."
+        )
+
+
+def ensure_storage_bucket() -> bool:
+    """Create the private bucket once per process, then verify it before use.
+
+    Ready is set only after ``get_bucket`` confirms the bucket exists and is
+    private. Any other outcome raises ``StorageConfigurationError`` and leaves
+    the flag unset, so the next upload retries instead of failing forever.
+    """
+    global _STORAGE_BUCKET_READY
+    if _STORAGE_BUCKET_READY:
+        return True
+    with _STORAGE_BUCKET_LOCK:
+        if _STORAGE_BUCKET_READY:
+            return True
+        client = _storage_client()
+        created = False
+        try:
+            # public=False is the whole point: documents are never readable by
+            # URL, only through an authenticated API call that checks ownership.
+            client.create_bucket(SUPABASE_STORAGE_BUCKET, options={"public": False})
+            created = True
+        except Exception as exc:
+            if _storage_error_is_already_exists(exc):
+                logger.info("Upload storage bucket already exists; verifying it is private.")
+            else:
+                # Creation failed for some other reason (permissions, network,
+                # bad credentials). The bucket may still exist and be usable, so
+                # it is verified rather than assumed -- and never assumed private.
+                logger.warning(
+                    "Creating the upload storage bucket failed (%s); verifying the existing bucket.",
+                    type(exc).__name__,
+                )
+        _verify_storage_bucket(client)
+        if created:
+            logger.info("Created private upload storage bucket.")
+        _STORAGE_BUCKET_READY = True
+    return True
+
+
+def user_upload_prefix(user_id: Any) -> str:
+    return f"{APP_NAME}/uploads/{user_id}/"
+
+
+def storage_path_belongs_to_user(path: Any, user_id: Any) -> bool:
+    """True when a stored object path sits inside this user's own prefix.
+
+    Object paths are minted server-side from the authenticated user id, so this
+    is defence in depth: a poisoned or hand-edited ``storage_path`` row must
+    never turn a tenant-scoped download into an arbitrary object read.
+    """
+    if not isinstance(path, str) or not path or not user_id:
+        return False
+    if path.startswith("/") or ".." in path.split("/"):
+        return False
+    return path.startswith(user_upload_prefix(user_id))
+
 
 def put_object(path: str, data: bytes, content_type: str) -> dict:
-    """Save file to local filesystem storage."""
+    """Store an uploaded document in the configured backend."""
+    if _remote_storage_enabled():
+        ensure_storage_bucket()
+        _storage_client().from_(SUPABASE_STORAGE_BUCKET).upload(
+            path, data, {"content-type": content_type, "upsert": "false"}
+        )
+        return {
+            "path": path,
+            "size": len(data),
+            "content_type": content_type,
+            "backend": "supabase",
+        }
+
     full_path = STORAGE_DIR / path
     full_path.parent.mkdir(parents=True, exist_ok=True)
     full_path.write_bytes(data)
-    return {"path": path, "size": len(data), "content_type": content_type}
+    return {
+        "path": path,
+        "size": len(data),
+        "content_type": content_type,
+        "backend": "local",
+    }
 
 
 def get_object(path: str) -> tuple:
-    """Read file from local filesystem storage."""
+    """Read a stored document. Raises FileNotFoundError when it is absent."""
+    if _remote_storage_enabled():
+        return (
+            _storage_client().from_(SUPABASE_STORAGE_BUCKET).download(path),
+            "application/octet-stream",
+        )
+
     full_path = STORAGE_DIR / path
     if not full_path.exists():
         raise FileNotFoundError(f"Object not found: {path}")
     return full_path.read_bytes(), "application/octet-stream"
 
 
+def delete_object(path: str) -> bool:
+    """Remove a stored document. Used when an upload cannot be recorded."""
+    if not path:
+        return False
+    if _remote_storage_enabled():
+        _storage_client().from_(SUPABASE_STORAGE_BUCKET).remove([path])
+        return True
+    full_path = STORAGE_DIR / path
+    if not full_path.exists():
+        return False
+    full_path.unlink()
+    return True
+
+
+ENGLISH_AI_SYSTEM = (
+    "You are a clear, helpful study assistant. Always answer in standard English only. "
+    "Keep your response concise, well-structured, and easy for students to understand."
+)
+
+
+def _ai_http_exception(exc: ai_provider.AIError) -> HTTPException:
+    if isinstance(exc, ai_provider.AIEmptyResponseError):
+        return HTTPException(status_code=502, detail="The AI model returned an empty response.")
+    if isinstance(exc, ai_provider.AIInvalidJSONError):
+        return HTTPException(status_code=502, detail=str(exc))
+    if isinstance(exc, ai_provider.AINotConfiguredError):
+        return HTTPException(status_code=503, detail="The AI model is not configured.")
+    return HTTPException(status_code=503, detail=str(exc))
+
+
 async def llm_generate(system: str, prompt: str, model: Optional[str] = None) -> str:
-    """Generate a complete LLM response (non-streaming)."""
-    if not openai_client:
-        raise HTTPException(
-            status_code=503,
-            detail="Ollama is not running or not configured.",
-        )
-
-    english_system = (
-        "You are a clear, helpful study assistant. Always answer in standard English only. "
-        "Keep your response concise, well-structured, and easy for students to understand."
-    )
-
+    """Generate a complete response through the configured provider profile."""
     try:
-        resp = await openai_client.chat.completions.create(
-            model=model or OPENAI_MODEL,
-            messages=[
-                {"role": "system", "content": english_system + " " + system},
-                {"role": "user", "content": prompt},
-            ],
-        )
-    except (TimeoutError, ConnectionError) as exc:
-        logger.exception("AI completion timed out or failed to connect")
-        raise HTTPException(status_code=503, detail="The AI model is temporarily unavailable. Please try again later.") from exc
-    except Exception as exc:
-        logger.exception("AI completion request failed")
-        raise HTTPException(status_code=503, detail="The AI model request failed. Please try again later.") from exc
+        return await ai_client.generate(ENGLISH_AI_SYSTEM + " " + system, prompt, model=model)
+    except ai_provider.AIError as exc:
+        logger.warning("AI completion failed (%s).", type(exc).__name__)
+        raise _ai_http_exception(exc) from exc
 
-    content = resp.choices[0].message.content if getattr(resp, "choices", None) else ""
-    cleaned = (content or "").strip()
-    if not cleaned:
-        raise HTTPException(status_code=502, detail="The AI model returned an empty response.")
-    return cleaned
+
+async def llm_generate_json(
+    system: str,
+    prompt: str,
+    validator: Optional[Any] = None,
+    max_repairs: int = 1,
+    model: Optional[str] = None,
+) -> Any:
+    """Generate and validate JSON, with one repair attempt by default."""
+    repairs = max(0, min(2, int(max_repairs)))
+    raw = await llm_generate(system, prompt, model=model)
+    last_error: Optional[Exception] = None
+    for attempt in range(repairs + 1):
+        try:
+            data = json.loads(strip_markdown_fences(raw))
+            if validator is not None:
+                validator(data)
+            return data
+        except Exception as exc:
+            last_error = exc
+            if attempt >= repairs:
+                break
+            repair_prompt = (
+                f"{prompt}\n\n"
+                "Your previous answer could not be used. Error: "
+                f"{str(exc)[:300]}\n"
+                "Return ONLY the corrected JSON object. No markdown fences, no commentary."
+            )
+            logger.warning(
+                "AI JSON response rejected (%s); requesting one repair.", type(exc).__name__
+            )
+            raw = await llm_generate(system, repair_prompt, model=model)
+    raise HTTPException(
+        status_code=502,
+        detail=f"The AI returned invalid JSON after {repairs + 1} attempt(s): {last_error}",
+    )
 
 
 async def llm_stream(system: str, prompt: str, model: Optional[str] = None):
-    """Stream LLM response as async iterator of text chunks."""
-    if not openai_client:
-        raise HTTPException(
-            status_code=503,
-            detail="Ollama is not running or not configured.",
-        )
-
-    english_system = (
-        "You are a clear, helpful study assistant. Always answer in standard English only. "
-        "Keep your response concise, well-structured, and easy for students to understand."
-    )
-
-    try:
-        stream = await openai_client.chat.completions.create(
-            model=model or OPENAI_MODEL,
-            messages=[
-                {"role": "system", "content": english_system + " " + system},
-                {"role": "user", "content": prompt},
-            ],
-            stream=True,
-        )
-    except (TimeoutError, ConnectionError) as exc:
-        logger.exception("AI stream timed out or failed to connect")
-        yield f"data: {json.dumps({'error': 'The AI model is temporarily unavailable. Please try again later.'})}\n\n"
-        yield f"data: {json.dumps({'done': True})}\n\n"
-        return
-    except Exception as exc:
-        logger.exception("AI stream request failed")
-        yield f"data: {json.dumps({'error': 'The AI model request failed. Please try again later.'})}\n\n"
-        yield f"data: {json.dumps({'done': True})}\n\n"
-        return
-
+    """Stream text chunks from the configured provider profile."""
     yielded_any = False
     try:
-        async for chunk in stream:
-            delta = chunk.choices[0].delta.content if chunk.choices else None
-            if delta:
-                yielded_any = True
-                yield delta
-    except Exception as exc:
-        logger.exception("AI stream iteration failed")
+        async for delta in ai_client.stream(
+            ENGLISH_AI_SYSTEM + " " + system, prompt, model=model
+        ):
+            yielded_any = True
+            yield delta
+    except ai_provider.AIError as exc:
+        logger.warning("AI stream failed (%s).", type(exc).__name__)
         yield f"data: {json.dumps({'error': 'The AI model stream ended unexpectedly. Please try again.'})}\n\n"
         yield f"data: {json.dumps({'done': True})}\n\n"
         return
@@ -2447,18 +3017,65 @@ async def llm_stream(system: str, prompt: str, model: Optional[str] = None):
 
 # Auth utilities
 JWT_ALGORITHM = "HS256"
+DEV_JWT_SECRET = "dev-secret-key"
+JWT_SECRET_MIN_LENGTH = 32
+
+
+def validate_security_config() -> None:
+    """Fail closed at startup when production has no safe JWT secret.
+
+    ``APP_ENV`` unset is treated as production, so a deployment cannot fall back
+    to the public development string and start signing forgeable tokens.
+    """
+    app_env = resolve_app_environment()
+    if is_development_environment(app_env):
+        return
+
+    secret = os.environ.get("JWT_SECRET") or ""
+    if not secret.strip():
+        raise RuntimeError(
+            "JWT_SECRET is not configured. Refusing to start outside development: "
+            "an empty secret would allow forged access tokens."
+        )
+    if secret == DEV_JWT_SECRET:
+        raise RuntimeError(
+            "JWT_SECRET is set to the development default. Refusing to start outside development."
+        )
+    if len(secret.strip()) < JWT_SECRET_MIN_LENGTH:
+        raise RuntimeError(
+            f"JWT_SECRET must be at least {JWT_SECRET_MIN_LENGTH} characters outside development."
+        )
+
 
 def get_jwt_secret() -> str:
-    secret = os.environ.get("JWT_SECRET")
-    if secret:
-        return secret
+    """Return the signing secret, refusing an unsafe one outside development."""
+    secret = os.environ.get("JWT_SECRET") or ""
+    if is_development_environment(resolve_app_environment()):
+        return secret or DEV_JWT_SECRET
+    validate_security_config()
+    return secret
 
-    app_env = (os.environ.get("APP_ENV") or "development").lower()
-    if app_env == "production":
-        raise RuntimeError("JWT_SECRET must be configured in production.")
 
-    logger.warning("JWT_SECRET is not configured; using a development fallback. Set JWT_SECRET for production deployments.")
-    return os.environ.get("DEV_JWT_SECRET", "development-fallback-secret")
+def _password_stamp(value: Any) -> Optional[int]:
+    """Normalize a stored password-change timestamp to epoch seconds."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        raw = str(value).strip()
+        if not raw:
+            return None
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            try:
+                return int(float(raw))
+            except (TypeError, ValueError):
+                return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return int(parsed.timestamp())
 
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt()
@@ -2466,45 +3083,30 @@ def hash_password(password: str) -> str:
     return hashed.decode("utf-8")
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    if not isinstance(plain_password, str) or not isinstance(hashed_password, str):
-        return False
+    """Check a password, treating an unusable stored hash as a failed login.
 
-    normalized_hash = hashed_password.strip()
-    if not normalized_hash:
+    bcrypt raises on inputs it cannot process (a password above 72 bytes, a
+    malformed hash). A login attempt must answer 401 there, never 500.
+    """
+    if not plain_password or not hashed_password:
         return False
-
     try:
         return bcrypt.checkpw(
-            plain_password.encode("utf-8"),
-            normalized_hash.encode("utf-8")
+            plain_password.encode("utf-8"), str(hashed_password).encode("utf-8")
         )
-    except (TypeError, ValueError):
+    except (ValueError, TypeError):
         return False
 
-def create_access_token(user_id: str, email: str) -> str:
+def create_access_token(user_id: str, email: str, password_changed_at: Any = None) -> str:
     payload = {"sub": user_id, "email": email, "exp": datetime.now(timezone.utc) + timedelta(minutes=15), "type": "access"}
+    password_stamp = _password_stamp(password_changed_at)
+    if password_stamp is not None:
+        payload["pwd"] = password_stamp
     return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
 
 def create_refresh_token(user_id: str) -> str:
     payload = {"sub": user_id, "exp": datetime.now(timezone.utc) + timedelta(days=7), "type": "refresh"}
     return jwt.encode(payload, get_jwt_secret(), algorithm=JWT_ALGORITHM)
-
-async def _find_user_by_email(email: str) -> Optional[Dict[str, Any]]:
-    normalized_email = str(email or "").strip().lower()
-    if not normalized_email:
-        return None
-
-    result = (
-        supabase
-        .table("users")
-        .select("*")
-        .eq("email", normalized_email)
-        .limit(1)
-        .execute()
-    )
-    user = result.data[0] if getattr(result, "data", None) else None
-    return normalize_record(user) if isinstance(user, dict) else user
-
 
 async def get_current_user(request: Request) -> dict:
     # Safe diagnostic: log only cookie names (never values) and request path
@@ -2549,6 +3151,17 @@ async def get_current_user(request: Request) -> dict:
                 detail="User not found"
             )
 
+        # A password reset bumps password_changed_at; any token minted before it
+        # (including one without the claim) must stop working immediately.
+        user_password_stamp = _password_stamp(user.get("password_changed_at"))
+        if user_password_stamp is not None:
+            token_password_stamp = _password_stamp(payload.get("pwd"))
+            if token_password_stamp is None or token_password_stamp < user_password_stamp:
+                raise HTTPException(
+                    status_code=401,
+                    detail="Session expired. Please sign in again.",
+                )
+
         user.pop("password_hash", None)
         return user
 
@@ -2575,6 +3188,15 @@ class RegisterRequest(BaseModel):
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str
+    new_password: str
 
 
 class PasswordResetRequest(BaseModel):
@@ -2612,16 +3234,61 @@ class QuizRequest(BaseModel):
     question_types: List[str]
     difficulty: str = "medium"
     num_questions: int = 10
+    topic: Optional[str] = None
+
+
+class QuizResultRequest(BaseModel):
+    # Answers are keyed by question index so a submission can be graded server-side.
+    answers: Dict[str, Any] = {}
+    # Minted once per attempt by the client and reused when a save is retried, so
+    # the same attempt can never be stored twice. Optional for older clients.
+    attempt_id: Optional[str] = None
 
 
 class FlashcardRequest(BaseModel):
     document_id: str
+    name: Optional[str] = None
 
 
 class FlashcardCardRequest(BaseModel):
     front: str
     back: str
     hint: Optional[str] = None
+
+
+class FlashcardUpdateRequest(BaseModel):
+    name: Optional[str] = None
+    flashcards: Optional[List[FlashcardCardRequest]] = None
+
+
+class FlashcardProgressRequest(BaseModel):
+    card_index: int
+    result: str = "reviewed"
+
+
+class MockExamGenerateRequest(BaseModel):
+    document_id: Optional[str] = None
+    subject: Optional[str] = None
+    topic: Optional[str] = None
+    difficulty: str = "medium"
+    duration_minutes: int = 30
+    num_questions: int = 10
+    question_types: List[str] = []
+    title: Optional[str] = None
+
+
+class MockExamSaveRequest(BaseModel):
+    answers: Dict[str, Any] = {}
+    flags: List[int] = []
+
+
+class MockExamSubmitRequest(BaseModel):
+    answers: Dict[str, Any] = {}
+    flags: List[int] = []
+
+
+class QuestionBankGradeRequest(BaseModel):
+    answers: Dict[str, Any] = {}
 
 
 class FlashcardSetRequest(BaseModel):
@@ -2640,6 +3307,7 @@ class StudyPlanRequest(BaseModel):
     exam_dates: List[Dict[str, str]] = []
     available_days: List[str] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
     daily_study_time: int = 60
+    start_date: Optional[str] = None
     weeks_count: int = 4
 
     model_config = {
@@ -2744,6 +3412,48 @@ def _normalize_study_plan_data(raw_plan: Any) -> Dict[str, Any]:
     cleaned["weeks_count"] = cleaned.get("weeks_count") or fallback["weeks_count"]
     cleaned["generated_from_ai"] = bool(cleaned.get("generated_from_ai", True))
     return cleaned
+
+
+class ConceptMapRequest(BaseModel):
+    document_id: str
+    topic: Optional[str] = None
+
+
+class PlannerSessionRequest(BaseModel):
+    subject: str
+    topic: str = ""
+    title: Optional[str] = None
+    notes: Optional[str] = None
+    start_at: str
+    duration_minutes: int = 30
+    plan_id: Optional[str] = None
+
+
+class PlannerSessionUpdateRequest(BaseModel):
+    subject: Optional[str] = None
+    topic: Optional[str] = None
+    title: Optional[str] = None
+    notes: Optional[str] = None
+    start_at: Optional[str] = None
+    duration_minutes: Optional[int] = None
+    status: Optional[str] = None
+    expected_updated_at: Optional[str] = None
+
+
+class ReschedulePreviewRequest(BaseModel):
+    from_date: Optional[str] = None
+    daily_minutes: Optional[int] = None
+
+
+class RescheduleChangeRequest(BaseModel):
+    id: str
+    start_at: str
+    end_at: Optional[str] = None
+    expected_updated_at: Optional[str] = None
+
+
+class RescheduleApplyRequest(BaseModel):
+    changes: List[RescheduleChangeRequest]
 
 
 class StudySessionRequest(BaseModel):
@@ -2897,9 +3607,36 @@ def extract_text_from_file(file_content: bytes, file_type: str) -> str:
         return ""
 
 
+def _is_unique_violation_error(exc: Exception) -> bool:
+    """True when the database rejected a write as a unique violation.
+
+    PostgREST surfaces the PostgreSQL error text (``duplicate key value
+    violates unique constraint ...``) and the SQLSTATE (``23505``) in the
+    exception, so matching either form keeps this working across client
+    versions and languages.
+    """
+    text = str(exc).lower()
+    return (
+        "duplicate key" in text
+        or "unique constraint" in text
+        or "unique violation" in text
+        or "23505" in text
+    )
+
+
 # Auth endpoints
 @api_router.post("/auth/register")
-async def register(req: RegisterRequest, response: Response):
+async def register(req: RegisterRequest, request: Request = None, response: Response = None):
+    if isinstance(request, Response) and response is None:
+        response = request
+        request = None
+    if request is not None:
+        _enforce_registration_rate_limit(request)
+
+    password_error = validate_password_policy(req.password)
+    if password_error:
+        raise HTTPException(status_code=400, detail=password_error)
+
     email = req.email.lower()
 
     result = (
@@ -2915,22 +3652,44 @@ async def register(req: RegisterRequest, response: Response):
 
     if existing:
         raise HTTPException(
-            status_code=400,
+            status_code=409,
             detail="Email already registered"
         )
 
     user_id = str(uuid.uuid4())
 
+    try:
+        password_hash = hash_password(req.password)
+    except (ValueError, TypeError):  # pragma: no cover - the policy rejects these first
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password must be no more than {PASSWORD_MAX_LENGTH} bytes long.",
+        )
+
     user_doc = {
         "id": user_id,
         "email": email,
         "name": req.name,
-        "password_hash": hash_password(req.password),
+        "password_hash": password_hash,
         "onboarded": False,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
 
-    supabase.table("users").insert(user_doc).execute()
+    try:
+        supabase.table("users").insert(user_doc).execute()
+    except Exception as exc:
+        # Two concurrent registrations can both pass the lookup above. The
+        # unique index on lower(btrim(email)) (migration 002) makes the database
+        # the authority, so the loser of that race is told the address is taken
+        # instead of receiving a 500.
+        if not _is_unique_violation_error(exc):
+            logger.error("Creating the user failed (%s).", type(exc).__name__)
+            raise
+        logger.info("Registration rejected: the email is already registered.")
+        raise HTTPException(
+            status_code=409,
+            detail="Email already registered"
+        ) from exc
 
     access_token = create_access_token(user_id, email)
     refresh_token = create_refresh_token(user_id)
@@ -2963,8 +3722,14 @@ async def register(req: RegisterRequest, response: Response):
 
 
 @api_router.post("/auth/login")
-async def login(req: LoginRequest, response: Response):
+async def login(req: LoginRequest, request: Request = None, response: Response = None):
+    if isinstance(request, Response) and response is None:
+        response = request
+        request = None
     email = req.email.lower()
+
+    if request is not None:
+        _enforce_login_rate_limits(request, email)
 
     result = (
         supabase
@@ -3002,7 +3767,8 @@ async def login(req: LoginRequest, response: Response):
 
     access_token = create_access_token(
         user_id,
-        email
+        email,
+        user.get("password_changed_at")
     )
 
     refresh_token = create_refresh_token(user_id)
@@ -3034,6 +3800,49 @@ async def login(req: LoginRequest, response: Response):
     return user
 
 
+@api_router.post("/auth/refresh")
+async def refresh_session(request: Request, response: Response):
+    """Issue a new short-lived access cookie from a valid refresh cookie."""
+    token = request.cookies.get("refresh_token")
+    if not token:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(token, get_jwt_secret(), algorithms=[JWT_ALGORITHM])
+    except Exception:
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+    if payload.get("type") != "refresh" or not payload.get("sub"):
+        raise HTTPException(status_code=401, detail="Invalid refresh token")
+
+    user = await db.users.find_one({"id": payload["sub"]})
+    if not user:
+        user = await db.users.find_one({"_id": payload["sub"]})
+    user = normalize_record(user)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    user_id = str(user.get("id") or user.get("_id"))
+    access_token = create_access_token(user_id, user.get("email", ""), user.get("password_changed_at"))
+    refresh_token = create_refresh_token(user_id)
+    response.set_cookie(
+        key="access_token",
+        value=access_token,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+        max_age=900,
+        path="/",
+    )
+    response.set_cookie(
+        key="refresh_token",
+        value=refresh_token,
+        httponly=True,
+        secure=COOKIE_SECURE,
+        samesite=COOKIE_SAMESITE,
+        max_age=604800,
+        path="/",
+    )
+    user.pop("password_hash", None)
+    return normalize_record(user)
 PASSWORD_RESET_TOKEN_TTL_MINUTES = int(os.environ.get("PASSWORD_RESET_TOKEN_TTL_MINUTES", "30"))
 PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS = int(os.environ.get("PASSWORD_RESET_RATE_LIMIT_WINDOW_SECONDS", "3600"))
 PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS = int(os.environ.get("PASSWORD_RESET_RATE_LIMIT_MAX_REQUESTS", "3"))
@@ -3175,7 +3984,7 @@ async def request_password_reset(payload: Any) -> Dict[str, Any]:
 
     await _check_password_reset_rate_limit(email)
 
-    user = await _find_user_by_email(email)
+    user = _find_user_by_email(email)
     await _record_password_reset_request(email, str(user["id"]) if user else None)
 
     if user is None:
@@ -3233,7 +4042,7 @@ async def confirm_password_reset(payload: Any) -> Dict[str, Any]:
     if len(new_password) < 8:
         raise HTTPException(status_code=400, detail="New password must be at least 8 characters long.")
 
-    user = await _find_user_by_email(email)
+    user = _find_user_by_email(email)
     if user is None:
         raise HTTPException(status_code=400, detail="Invalid or expired reset token.")
 
@@ -3396,42 +4205,1154 @@ async def complete_onboarding(
         "message": "Onboarding completed"
     }
 
+
+# ---------------------------------------------------------------------------
+# Password reset
+#
+# Tokens are single-use: only the SHA-256 hash of the random token is stored in
+# the `password_reset_tokens` table, and the `reset_user_password` RPC validates
+# and consumes the token atomically. Neither the raw token, the reset link, the
+# password, nor the Resend API key is ever logged.
+# ---------------------------------------------------------------------------
+PASSWORD_RESET_GENERIC_MESSAGE = (
+    "If an account exists for that email address, a password reset link has been sent."
+)
+PASSWORD_RESET_INVALID_LINK_MESSAGE = (
+    "This password reset link is invalid or has expired. Please request a new one."
+)
+PASSWORD_RESET_UNAVAILABLE_MESSAGE = (
+    "Unable to reset your password right now. Please try again later."
+)
+
+# Column names that mark a reset token as already consumed, if present.
+RESET_TOKEN_USED_TIMESTAMP_FIELDS = ("used_at", "consumed_at", "invalidated_at", "revoked_at", "deleted_at")
+RESET_TOKEN_USED_FLAG_FIELDS = ("used", "is_used", "consumed", "is_consumed")
+
+PASSWORD_RESET_RATE_LOCK = threading.Lock()
+PASSWORD_RESET_RATE_BUCKETS: Dict[str, List[float]] = {}
+
+
+def _hash_reset_token(token: str) -> str:
+    """SHA-256 hash of the raw reset token, which is the only value stored."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _generate_reset_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def _build_password_reset_link(token: str) -> str:
+    return f"{FRONTEND_URL}/reset-password?token={quote_plus(token)}"
+
+
+def _flag_is_truthy(value: Any) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return False
+    if isinstance(value, (int, float)):
+        return value != 0
+    if isinstance(value, str):
+        return value.strip().lower() in {"1", "true", "t", "yes", "y", "used", "consumed"}
+    return bool(value)
+
+
+def _parse_reset_timestamp(value: Any) -> Optional[datetime]:
+    if isinstance(value, datetime):
+        parsed = value
+    elif isinstance(value, str) and value.strip():
+        text = value.strip().replace("Z", "+00:00")
+        try:
+            parsed = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    else:
+        return None
+
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _reset_token_state(record: Optional[Dict[str, Any]]) -> str:
+    """Classify a `password_reset_tokens` row.
+
+    Returns "used", "expired", "valid" when the state can be determined from the
+    row, or "unknown" when the row does not expose enough information (in which
+    case the `reset_user_password` RPC remains the authority).
+    """
+    if not isinstance(record, dict):
+        return "unknown"
+
+    # A timestamp is a marker by presence, not by its text value, so a stored
+    # ``used_at`` (the canonical column) is always honoured.
+    for field in RESET_TOKEN_USED_TIMESTAMP_FIELDS:
+        marker = record.get(field)
+        if marker is not None and marker != "":
+            return "used"
+    for field in RESET_TOKEN_USED_FLAG_FIELDS:
+        if _flag_is_truthy(record.get(field)):
+            return "used"
+
+    expires_at = None
+    for field in ("expires_at", "expiry", "expires"):
+        if field in record:
+            expires_at = _parse_reset_timestamp(record.get(field))
+            if expires_at is not None:
+                break
+
+    if expires_at is None:
+        return "unknown"
+    if expires_at <= datetime.now(timezone.utc):
+        return "expired"
+    return "valid"
+
+
+def _interpret_reset_rpc_result(data: Any) -> Optional[bool]:
+    """Map a `reset_user_password` RPC payload to True/False, or None when the
+    payload carries no explicit verdict."""
+    if isinstance(data, bool):
+        return data
+    if data is None:
+        return None
+    if isinstance(data, (int, float)):
+        return bool(data)
+    if isinstance(data, str):
+        text = data.strip().lower()
+        if not text:
+            return None
+        return text in {"1", "true", "t", "ok", "success", "succeeded"}
+    if isinstance(data, (list, tuple)):
+        if len(data) == 0:
+            return False
+        if len(data) == 1:
+            return _interpret_reset_rpc_result(data[0])
+        return True
+    if isinstance(data, dict):
+        for field in ("success", "succeeded", "ok", "updated", "valid", "is_valid"):
+            if field in data:
+                return _flag_is_truthy(data.get(field))
+        if not data:
+            return None
+        return True
+    return None
+
+
+def _find_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+    result = (
+        supabase
+        .table("users")
+        .select("*")
+        .eq("email", email)
+        .limit(1)
+        .execute()
+    )
+    rows = _unwrap_db_rows(result)
+    if not rows:
+        return None
+    return normalize_record(rows[0])
+
+
+def _find_reset_token_record(token_hash: str) -> Optional[Dict[str, Any]]:
+    result = (
+        supabase
+        .table("password_reset_tokens")
+        .select("*")
+        .eq("token_hash", token_hash)
+        .limit(1)
+        .execute()
+    )
+    rows = _unwrap_db_rows(result)
+    if not rows:
+        return None
+    return normalize_record(rows[0])
+
+
+def _invalidate_user_reset_tokens(user_id: str) -> None:
+    """Mark any outstanding reset tokens for this user as used before a new one
+    is created, so only the newest link can be redeemed."""
+    now_iso = datetime.now(timezone.utc).isoformat()
+    last_error: Optional[Exception] = None
+
+    # `used_at` is the canonical marker. Only unused tokens are touched, so a
+    # token that was already redeemed is never rewritten.
+    try:
+        (
+            supabase
+            .table("password_reset_tokens")
+            .update({"used_at": now_iso})
+            .eq("user_id", user_id)
+            .is_("used_at", "null")
+            .execute()
+        )
+        return
+    except Exception as exc:  # pragma: no cover - depends on the deployed schema
+        last_error = exc
+
+    # Older schemas may not have `used_at`. Keep the previous compatibility
+    # probes so a reset still works before the migration is applied.
+    attempts = (("is_used", True), ("used", True), ("consumed", True))
+
+    for field, value in attempts:
+        try:
+            (
+                supabase
+                .table("password_reset_tokens")
+                .update({field: value})
+                .eq("user_id", user_id)
+                .execute()
+            )
+            return
+        except Exception as exc:  # pragma: no cover - depends on the deployed schema
+            last_error = exc
+
+    logger.warning(
+        "Could not invalidate previous password reset tokens (%s).",
+        type(last_error).__name__ if last_error else "unknown error",
+    )
+
+
+def _store_reset_token(user_id: str, token_hash: str, expires_at: datetime) -> None:
+    # Only the essential columns are sent so the table's own defaults apply to
+    # timestamps and any "used" marker.
+    (
+        supabase
+        .table("password_reset_tokens")
+        .insert({
+            "id": str(uuid.uuid4()),
+            "user_id": user_id,
+            "token_hash": token_hash,
+            "expires_at": expires_at.isoformat(),
+        })
+        .execute()
+    )
+
+
+# ---------------------------------------------------------------------------
+# Client identity for rate limiting
+# ---------------------------------------------------------------------------
+# A rate limit is only as good as the identity it is keyed on. The one address
+# this server can verify is the TRANSPORT PEER: whoever opened the connection to
+# us. Everything in a forwarding header was written by someone else, so it is
+# believed only when that peer is one of our own proxies.
+#
+# Configure the proxy chain instead of assuming a platform:
+#
+#   TRUSTED_PROXY_CIDRS    comma-separated IPs/CIDRs of our proxy
+#                          infrastructure. EMPTY (the default) means no
+#                          forwarding header is ever read and the peer is the
+#                          identity. That is stricter, never weaker: a direct
+#                          client cannot choose its own rate-limit bucket.
+#   TRUSTED_PROXY_HEADERS  ordered headers, consulted only after the peer
+#                          passes the check above. Single-value platform
+#                          headers come first because a chain cannot be
+#                          smuggled into them; X-Forwarded-For is last.
+#
+# A trusted range is a promise that only our proxy can present that source. Do
+# not add an address that clients can reach us from directly.
+TRUSTED_PROXY_CIDRS_RAW = (os.environ.get("TRUSTED_PROXY_CIDRS") or "").strip()
+TRUSTED_PROXY_HEADERS_RAW = (
+    os.environ.get("TRUSTED_PROXY_HEADERS")
+    or "cf-connecting-ip,true-client-ip,x-forwarded-for"
+).strip()
+MAX_FORWARDED_HOPS = 32
+MAX_FORWARDED_HEADER_LENGTH = 4096
+MAX_IDENTITY_LENGTH = 64
+UNKNOWN_CLIENT_IDENTITY = "unknown"
+
+
+def _parse_trusted_proxy_networks(raw: str) -> tuple:
+    """Parse TRUSTED_PROXY_CIDRS. An unusable entry is dropped, not fatal."""
+    networks = []
+    for item in (raw or "").split(","):
+        candidate = item.strip()
+        if not candidate:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(candidate, strict=False))
+        except ValueError:
+            # The value is not echoed: it is operator configuration, and a typo
+            # must not become a startup failure or a log line of junk.
+            logger.error("Ignoring an invalid TRUSTED_PROXY_CIDRS entry.")
+    return tuple(networks)
+
+
+def _parse_trusted_proxy_headers(raw: str) -> tuple:
+    """Parse TRUSTED_PROXY_HEADERS into a de-duplicated, ordered tuple."""
+    headers: List[str] = []
+    for item in (raw or "").split(","):
+        name = item.strip().lower()
+        if name and name not in headers:
+            headers.append(name)
+    return tuple(headers)
+
+
+TRUSTED_PROXY_NETWORKS = _parse_trusted_proxy_networks(TRUSTED_PROXY_CIDRS_RAW)
+TRUSTED_PROXY_HEADERS = _parse_trusted_proxy_headers(TRUSTED_PROXY_HEADERS_RAW)
+
+# Staging-only verification aid. Three conditions are required together: the
+# process must declare itself staging, the switch must be on, and a token must
+# exist. APP_ENV is unset or anything else in production, so the route is not
+# registered there even if the other two are set by mistake.
+CLIENT_IP_DIAGNOSTIC_ENVIRONMENTS = frozenset({"staging"})
+CLIENT_IP_DIAGNOSTIC_APP_ENV = (os.environ.get("APP_ENV") or "").strip().lower()
+CLIENT_IP_DIAGNOSTIC_ENABLED = (
+    os.environ.get("CLIENT_IP_DIAGNOSTIC") or ""
+).strip().lower() in {"1", "true", "yes", "on"}
+CLIENT_IP_DIAGNOSTIC_TOKEN = (os.environ.get("CLIENT_IP_DIAGNOSTIC_TOKEN") or "").strip()
+
+
+def _client_ip_diagnostic_configured() -> bool:
+    """True only when this process is an explicitly declared staging service."""
+    return (
+        CLIENT_IP_DIAGNOSTIC_APP_ENV in CLIENT_IP_DIAGNOSTIC_ENVIRONMENTS
+        and CLIENT_IP_DIAGNOSTIC_ENABLED
+        and bool(CLIENT_IP_DIAGNOSTIC_TOKEN)
+    )
+
+
+def _normalise_address(value: Any) -> Optional[str]:
+    """Canonical IP string, or None when the token is not an address.
+
+    Equivalent spellings collapse to one identity (``2001:0db8:0::1`` and
+    ``2001:db8::1``, ``::ffff:203.0.113.7`` and ``203.0.113.7``), a port suffix
+    is dropped, and anything that is not an address -- ``unknown``,
+    ``obfuscated``, a hostname, a truncated value -- is refused rather than
+    guessed at.
+    """
+    if not isinstance(value, str):
+        return None
+    token = value.strip()
+    if not token or len(token) > 128:
+        return None
+    if token.startswith("["):
+        end = token.find("]")
+        if end == -1:
+            return None
+        token = token[1:end]
+    elif token.count(":") == 1:
+        host, _, port = token.partition(":")
+        if port.isdigit():
+            token = host
+    try:
+        address = ipaddress.ip_address(token)
+    except ValueError:
+        return None
+    mapped = getattr(address, "ipv4_mapped", None)
+    if mapped is not None:
+        address = mapped
+    return address.compressed
+
+
+def _is_trusted_proxy(value: str) -> bool:
+    """True when ``value`` is a source we accept forwarding headers from."""
+    if not TRUSTED_PROXY_NETWORKS:
+        return False
+    normalised = _normalise_address(value)
+    if normalised is None:
+        return False
+    try:
+        address = ipaddress.ip_address(normalised)
+    except ValueError:  # pragma: no cover - _normalise_address already validated
+        return False
+    return any(address in network for network in TRUSTED_PROXY_NETWORKS)
+
+
+def _peer_identity(request: Request) -> str:
+    """The verifiable transport peer, canonicalised."""
+    peer = getattr(getattr(request, "client", None), "host", None)
+    normalised = _normalise_address(peer)
+    if normalised is not None:
+        return normalised
+    # Development and the test client present a non-IP peer label. Keep it as
+    # the identity rather than collapsing every request to "unknown".
+    label = str(peer or "").strip()[:MAX_IDENTITY_LENGTH]
+    return label or UNKNOWN_CLIENT_IDENTITY
+
+
+def _client_from_forwarded_for(raw: Any) -> Optional[str]:
+    """Resolve one X-Forwarded-For chain, or None when it is not decidable.
+
+    X-Forwarded-For is a list each proxy appends to, so the entries nearest the
+    end are the ones our infrastructure saw. After parsing, the identity is the
+    single address that is neither a configured proxy nor an unparseable token.
+
+    Two or more non-proxy addresses means one of them was written by the caller
+    and there is no way to tell which, so the chain is refused rather than
+    guessed at. That rule also covers an edge that prepends the real client and
+    appends whatever the caller sent.
+    """
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    # The caller controls the left end of this header and our infrastructure
+    # appends to the right. Trimming either end can therefore keep the caller's
+    # token and drop the trustworthy hop, leaving a forgery looking like the
+    # only unverified address -- a per-request rate-limit bypass. A header too
+    # large to inspect in full is refused instead; the peer is always usable.
+    if len(raw) > MAX_FORWARDED_HEADER_LENGTH:
+        return None
+    tokens = raw.split(",")
+    if len(tokens) > MAX_FORWARDED_HOPS:
+        return None
+    hops = [hop for hop in (_normalise_address(token) for token in tokens) if hop]
+    if not hops:
+        return None
+
+    unverified = [hop for hop in hops if not _is_trusted_proxy(hop)]
+    if len(unverified) == 1:
+        return unverified[0]
+    if not unverified:
+        # Every hop is ours: no client address was forwarded.
+        return hops[0]
+    return None
+
+
+def _header_values(headers: Any, name: str) -> tuple:
+    """Every value supplied for one header name, in wire order.
+
+    A name that appears twice is two independent claims, so callers must see
+    both rather than whichever value the storage happens to return first.
+    """
+    getlist = getattr(headers, "getlist", None)
+    if callable(getlist):
+        try:
+            values = getlist(name)
+        except Exception:  # pragma: no cover - defensive
+            return ()
+        return tuple(values or ())
+    try:
+        value = headers.get(name)
+    except Exception:  # pragma: no cover - defensive
+        return ()
+    if value is None:
+        return ()
+    return (value,)
+
+
+def _client_ip(request: Request) -> str:
+    """Return the rate-limit identity for this request.
+
+    Trust model:
+
+    * the transport peer is the identity unless it is a configured proxy;
+    * a forwarding header is read only after that check passes;
+    * single-value platform headers are preferred (a chain cannot be smuggled
+      into a single value), and X-Forwarded-For is accepted only when exactly
+      one of its addresses is not ours;
+    * missing, empty, malformed, ambiguous or non-address values all fall back
+      to the peer, which is always verifiable.
+
+    Consequently a client cannot rotate its own bucket, and a misconfiguration
+    makes limits stricter (everyone behind one proxy shares an identity) rather
+    than weaker.
+    """
+    peer = _peer_identity(request)
+    if not _is_trusted_proxy(peer):
+        # This peer is not one of our proxies, so anything it says about other
+        # addresses is unverifiable and is ignored entirely.
+        return peer
+
+    headers = getattr(request, "headers", None)
+    if headers is None:  # pragma: no cover - a Request always has headers
+        return peer
+
+    for name in TRUSTED_PROXY_HEADERS:
+        values = _header_values(headers, name)
+        if not values:
+            # Absent: a later configured header may still carry the chain.
+            continue
+        if len(values) > 1:
+            # Repeated header lines arrive in no trustworthy order, so there is
+            # no single value to believe.
+            return peer
+        raw = values[0]
+        if not raw or not raw.strip():
+            # Present but empty: a malformed source, not a missing one.
+            return peer
+        if name == "x-forwarded-for":
+            candidate = _client_from_forwarded_for(raw)
+        else:
+            candidate = _normalise_address(raw)
+        if candidate:
+            return candidate
+        # The header was sent and could not be read, so refuse it rather than
+        # letting a header further down the list decide the identity.
+        return peer
+    return peer
+
+
+def log_client_identity_config() -> None:
+    """State once, at boot, whether forwarding headers are believed."""
+    if TRUSTED_PROXY_NETWORKS:
+        logger.info(
+            "Client identity: %d trusted proxy network(s); forwarding headers "
+            "consulted in order: %s.",
+            len(TRUSTED_PROXY_NETWORKS),
+            ", ".join(TRUSTED_PROXY_HEADERS) or "none",
+        )
+    else:
+        logger.warning(
+            "Client identity: TRUSTED_PROXY_CIDRS is empty, so every forwarding header "
+            "is ignored. Clients reaching the service through a proxy share one "
+            "rate-limit identity; set the proxy ranges before exposing it to traffic."
+        )
+    if _client_ip_diagnostic_configured():
+        logger.warning(
+            "Client IP diagnostic endpoint is enabled at /api/diagnostics/client-ip "
+            "(APP_ENV=%s). This is a staging-only aid; it is not registered outside staging.",
+            CLIENT_IP_DIAGNOSTIC_APP_ENV,
+        )
+
+
+def _diagnostic_token_matches(request: Request) -> bool:
+    """Constant-time check of the staging diagnostic token."""
+    if not CLIENT_IP_DIAGNOSTIC_TOKEN:
+        return False
+    supplied = request.headers.get("x-diagnostic-token") or ""
+    if not supplied:
+        return False
+    return secrets.compare_digest(
+        supplied.encode("utf-8"), CLIENT_IP_DIAGNOSTIC_TOKEN.encode("utf-8")
+    )
+
+
+def _client_ip_diagnostic_payload(request: Request) -> Dict[str, Any]:
+    """Report what the app sees, without changing identity or counters.
+
+    Read-only: it calls the same helpers a rate-limited request would, and never
+    consumes a bucket. The caller is the authorised owner; nothing here is
+    logged, so no address reaches persistent application logs.
+    """
+    peer = _peer_identity(request)
+    headers = request.headers
+    names = ("x-forwarded-for", "cf-connecting-ip", "true-client-ip")
+
+    def first_value(name: str) -> str:
+        values = _header_values(headers, name)
+        return values[0] if values else ""
+
+    return {
+        "peer": peer,
+        "peer_trusted": _is_trusted_proxy(peer),
+        "selected": _client_ip(request),
+        "forwarded_for": first_value("x-forwarded-for"),
+        "cf_connecting_ip": first_value("cf-connecting-ip"),
+        "true_client_ip": first_value("true-client-ip"),
+        "header_counts": {name: len(_header_values(headers, name)) for name in names},
+        "trusted_network_count": len(TRUSTED_PROXY_NETWORKS),
+        "header_order": list(TRUSTED_PROXY_HEADERS),
+    }
+
+
+def register_client_ip_diagnostic(router: APIRouter) -> bool:
+    """Register the staging diagnostic only on an explicitly declared staging service.
+
+    Registration happens at import, so a process that is not ``APP_ENV=staging``,
+    or lacks ``CLIENT_IP_DIAGNOSTIC`` / ``CLIENT_IP_DIAGNOSTIC_TOKEN``, does not
+    expose the path at all -- it is absent, not disabled at request time.
+    """
+    if not _client_ip_diagnostic_configured():
+        return False
+
+    @router.get("/diagnostics/client-ip")
+    async def client_ip_diagnostic(request: Request) -> Response:
+        if not _diagnostic_token_matches(request):
+            # Ordinary 404: an unauthorised caller learns nothing about the path.
+            raise HTTPException(status_code=404, detail="Not Found")
+        return JSONResponse(
+            _client_ip_diagnostic_payload(request),
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+
+    return True
+
+
+def _prune_rate_buckets(now_ts: float) -> None:
+    if len(PASSWORD_RESET_RATE_BUCKETS) <= PASSWORD_RESET_RATE_MAX_BUCKETS:
+        return
+    stale_keys = [
+        key
+        for key, events in PASSWORD_RESET_RATE_BUCKETS.items()
+        if not [ts for ts in events if now_ts - ts < PASSWORD_RESET_RATE_WINDOW_SECONDS]
+    ]
+    for key in stale_keys:
+        PASSWORD_RESET_RATE_BUCKETS.pop(key, None)
+
+
+def _is_rate_limited(
+    bucket_key: str,
+    limit: int,
+    window_seconds: int,
+    cooldown_seconds: int = 0,
+) -> bool:
+    """Record an attempt for `bucket_key` and report whether it should be throttled."""
+    now_ts = time.monotonic()
+    with PASSWORD_RESET_RATE_LOCK:
+        events = [
+            ts
+            for ts in PASSWORD_RESET_RATE_BUCKETS.get(bucket_key, [])
+            if now_ts - ts < window_seconds
+        ]
+        throttled = len(events) >= limit or (
+            cooldown_seconds > 0 and bool(events) and (now_ts - events[-1]) < cooldown_seconds
+        )
+        if not throttled:
+            events.append(now_ts)
+        PASSWORD_RESET_RATE_BUCKETS[bucket_key] = events
+        _prune_rate_buckets(now_ts)
+    return throttled
+
+
+def validate_password_policy(
+    password: Any, *, missing_message: str = "Please enter a password."
+) -> Optional[str]:
+    """Return a user-facing error message when the password is unacceptable.
+
+    One policy, used by registration and by password reset: at least
+    ``PASSWORD_MIN_LENGTH`` characters and at most ``PASSWORD_MAX_LENGTH``
+    UTF-8 bytes, because bcrypt silently ignores everything past 72 bytes.
+    """
+    if not isinstance(password, str) or not password:
+        return missing_message
+    if len(password) < PASSWORD_MIN_LENGTH:
+        return f"Password must be at least {PASSWORD_MIN_LENGTH} characters long."
+    if len(password) > PASSWORD_MAX_LENGTH:
+        return f"Password must be no more than {PASSWORD_MAX_LENGTH} characters long."
+    # Multi-byte characters can exceed the byte cap while passing the character
+    # check, so the encoded length is checked separately.
+    if len(password.encode("utf-8")) > PASSWORD_MAX_LENGTH:
+        return f"Password must be no more than {PASSWORD_MAX_LENGTH} bytes long."
+    return None
+
+
+def _validate_new_password(password: Any) -> Optional[str]:
+    """Reset-specific wrapper: the empty password has its own wording."""
+    return validate_password_policy(password, missing_message="Please enter a new password.")
+
+
+# ---------------------------------------------------------------------------
+# Durable rate limiting
+# ---------------------------------------------------------------------------
+# Every limit is claimed from one atomic counter in PostgreSQL, so it survives a
+# restart and is shared by every backend instance. A process-local counter is
+# used only when the database RPC is unavailable (local development and the test
+# suite) -- never in production, where a missing RPC raises 503 instead.
+RATE_LIMIT_MEMORY_BUCKETS: Dict[str, List[float]] = {}
+RATE_LIMIT_MEMORY_LOCK = threading.Lock()
+RATE_LIMIT_MEMORY_MAX_BUCKETS = 10000
+
+# scope -> dimension -> (limit, window seconds). Overridable per scope with
+# RATE_LIMIT_<SCOPE>_<DIMENSION>_LIMIT / _WINDOW_SECONDS.
+DEFAULT_RATE_LIMITS: Dict[str, Dict[str, tuple]] = {
+    # A student cannot mistype a password 20 times in a quarter of an hour, while
+    # a school NAT shared by several students stays comfortable.
+    "login": {"ip": (20, 900), "account": (8, 900)},
+    # A classroom can register a handful of addresses from one IP.
+    "register": {"ip": (10, 3600)},
+    # Generous for real study; the daily ceiling is the actual cost guard.
+    "ai": {"user": (30, 300), "daily": (400, 86400)},
+}
+
+
+def _rate_limit_enabled() -> bool:
+    return _flag_is_truthy(os.environ.get("RATE_LIMIT_ENABLED", "1"))
+
+
+def _rate_limit_fail_open() -> bool:
+    return _flag_is_truthy(os.environ.get("RATE_LIMIT_FAIL_OPEN", "0"))
+
+
+def _rate_limit_config(scope: str, dimension: str) -> tuple:
+    default_limit, default_window = DEFAULT_RATE_LIMITS[scope][dimension]
+    prefix = f"RATE_LIMIT_{scope.upper()}_{dimension.upper()}"
+    limit = _int_env(f"{prefix}_LIMIT", default_limit)
+    window_seconds = _int_env(f"{prefix}_WINDOW_SECONDS", default_window)
+    return limit, window_seconds
+
+
+def _rate_limit_bucket(scope: str, dimension: str, value: str) -> str:
+    """Hash the subject so no IP address or email is stored in the table."""
+    digest = hashlib.sha256(f"{value}".encode("utf-8")).hexdigest()[:32]
+    return f"{scope}:{dimension}:{digest}"
+
+
+def _normalise_rate_limit_result(
+    data: Any, limit: int, window_seconds: int
+) -> Dict[str, Any]:
+    if isinstance(data, list) and data:
+        data = data[0]
+    if not isinstance(data, dict):
+        raise ValueError("unexpected rate-limit RPC payload")
+
+    allowed = bool(data.get("allowed"))
+    remaining = data.get("remaining")
+    if not isinstance(remaining, (int, float)):
+        remaining = max(limit - int(data.get("hits") or limit), 0)
+    retry_after = data.get("retry_after")
+    if not isinstance(retry_after, (int, float)) or retry_after < 0:
+        retry_after = 0 if allowed else window_seconds
+    return {
+        "allowed": allowed,
+        "remaining": int(remaining),
+        "retry_after": int(retry_after),
+        "backend": "postgres",
+    }
+
+
+def _consume_rate_limit_in_memory(
+    bucket_key: str, limit: int, window_seconds: int
+) -> Dict[str, Any]:
+    """Process-local sliding window. Development and tests only."""
+    now_ts = time.monotonic()
+    with RATE_LIMIT_MEMORY_LOCK:
+        events = [
+            ts
+            for ts in RATE_LIMIT_MEMORY_BUCKETS.get(bucket_key, [])
+            if now_ts - ts < window_seconds
+        ]
+        allowed = len(events) < limit
+        if allowed:
+            events.append(now_ts)
+        RATE_LIMIT_MEMORY_BUCKETS[bucket_key] = events
+        if len(RATE_LIMIT_MEMORY_BUCKETS) > RATE_LIMIT_MEMORY_MAX_BUCKETS:
+            for key in [
+                candidate
+                for candidate, stamps in RATE_LIMIT_MEMORY_BUCKETS.items()
+                if not stamps or now_ts - stamps[-1] >= window_seconds
+            ]:
+                RATE_LIMIT_MEMORY_BUCKETS.pop(key, None)
+
+    retry_after = 0
+    if not allowed and events:
+        retry_after = max(1, int(window_seconds - (now_ts - events[0])))
+    return {
+        "allowed": allowed,
+        "remaining": max(limit - len(events), 0),
+        "retry_after": retry_after,
+        "backend": "memory",
+    }
+
+
+def _consume_rate_limit(
+    bucket_key: str, limit: int, window_seconds: int
+) -> Dict[str, Any]:
+    """Claim one hit and report whether the caller may proceed."""
+    if not _rate_limit_enabled():
+        return {
+            "allowed": True,
+            "remaining": limit,
+            "retry_after": 0,
+            "backend": "disabled",
+        }
+
+    if not hasattr(supabase, "rpc"):
+        return _consume_rate_limit_in_memory(bucket_key, limit, window_seconds)
+
+    try:
+        result = supabase.rpc(
+            "consume_rate_limit",
+            {
+                "p_bucket_key": bucket_key,
+                "p_limit": limit,
+                "p_window_seconds": window_seconds,
+            },
+        ).execute()
+        return _normalise_rate_limit_result(
+            getattr(result, "data", None), limit, window_seconds
+        )
+    except Exception as exc:
+        logger.error("Rate limiter unavailable (%s).", type(exc).__name__)
+        if _rate_limit_fail_open():
+            logger.warning(
+                "RATE_LIMIT_FAIL_OPEN is set: allowing a request without a limit check."
+            )
+            return {
+                "allowed": True,
+                "remaining": limit,
+                "retry_after": 0,
+                "backend": "unavailable",
+            }
+        # Fail closed: an attacker must not be able to disable throttling by
+        # making the counter store unavailable.
+        raise HTTPException(
+            status_code=503,
+            detail="Requests cannot be verified right now. Please try again shortly.",
+            headers={"Retry-After": str(min(window_seconds, 60))},
+        ) from exc
+
+
+def _enforce_rate_limit(
+    request: Request, scope: str, *, subject: str = "", dimension: str = "ip"
+) -> None:
+    raw_subject = subject or _client_ip(request)
+    limit, window_seconds = _rate_limit_config(scope, dimension)
+    verdict = _consume_rate_limit(
+        _rate_limit_bucket(scope, dimension, raw_subject), limit, window_seconds
+    )
+    if verdict["allowed"]:
+        return
+    logger.warning("Rate limit reached for scope=%s dimension=%s.", scope, dimension)
+    raise HTTPException(
+        status_code=429,
+        detail="Too many requests. Please wait a moment and try again.",
+        headers={"Retry-After": str(max(1, verdict["retry_after"]))},
+    )
+
+
+def _enforce_login_rate_limits(request: Request, email: str) -> None:
+    """Throttle both the source address and the targeted account."""
+    _enforce_rate_limit(request, "login", dimension="ip")
+    _enforce_rate_limit(request, "login", subject=f"account:{email}", dimension="account")
+
+
+def _enforce_registration_rate_limit(request: Request) -> None:
+    _enforce_rate_limit(request, "register", dimension="ip")
+
+
+def _enforce_ai_rate_limit(request: Request, user: Dict[str, Any]) -> None:
+    """Bound per-student AI bursts and the daily cost ceiling."""
+    user_id = str((user or {}).get("id") or "anonymous")
+    _enforce_rate_limit(request, "ai", subject=f"user:{user_id}", dimension="user")
+    _enforce_rate_limit(request, "ai", subject=f"user:{user_id}", dimension="daily")
+
+
+# ---------------------------------------------------------------------------
+# Rate-limit counter cleanup
+# ---------------------------------------------------------------------------
+# One background task per process, running every RATE_LIMIT_PRUNE_INTERVAL_SECONDS
+# (default 6 hours). Safe on several instances: pruning is one idempotent DELETE
+# guarded by an age threshold, so two instances deleting the same rows is
+# harmless. Nothing in a request path depends on it, and a failure is logged and
+# retried on the next tick rather than surfacing to a student.
+RATE_LIMIT_PRUNE_INTERVAL_SECONDS = _int_env(
+    "RATE_LIMIT_PRUNE_INTERVAL_SECONDS", 6 * 60 * 60, minimum=60
+)
+_RATE_LIMIT_PRUNE_TASK: Optional[Any] = None
+
+
+def _rate_limit_retention_seconds() -> int:
+    """How long a counter row is kept after its window started.
+
+    Twice the longest configured window and never less than a day, so an active
+    counter can never be deleted while it is still capable of allowing or
+    denying a request.
+    """
+    longest_window = max(
+        _rate_limit_config(scope, dimension)[1]
+        for scope, dimensions in DEFAULT_RATE_LIMITS.items()
+        for dimension in dimensions
+    )
+    return max(86400, longest_window * 2)
+
+
+def prune_rate_limit_buckets_once() -> int:
+    """Best-effort cleanup. Returns the number of rows removed (0 on failure).
+
+    Cleanup must never break a login, registration or AI request, so every
+    failure is swallowed and logged by exception type only.
+    """
+    if not _rate_limit_enabled() or not hasattr(supabase, "rpc"):
+        return 0
+    try:
+        result = supabase.rpc(
+            "prune_rate_limit_buckets",
+            {"p_older_than_seconds": _rate_limit_retention_seconds()},
+        ).execute()
+    except Exception as exc:
+        logger.warning("Rate-limit cleanup failed (%s).", type(exc).__name__)
+        return 0
+
+    data = getattr(result, "data", None)
+    if isinstance(data, list) and data:
+        data = data[0]
+    if isinstance(data, dict):
+        data = data.get("prune_rate_limit_buckets", data.get("count"))
+    try:
+        return max(int(data or 0), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+async def _rate_limit_cleanup_loop() -> None:
+    while True:
+        await asyncio.sleep(RATE_LIMIT_PRUNE_INTERVAL_SECONDS)
+        try:
+            # The PostgREST client is blocking; keep it off the event loop.
+            removed = await asyncio.to_thread(prune_rate_limit_buckets_once)
+        except Exception as exc:  # pragma: no cover - defence in depth
+            logger.warning("Rate-limit cleanup pass failed (%s).", type(exc).__name__)
+            continue
+        if removed:
+            logger.info("Rate-limit cleanup removed %d expired counters.", removed)
+
+
+def start_rate_limit_cleanup() -> bool:
+    """Start this process's single cleanup task. Idempotent."""
+    global _RATE_LIMIT_PRUNE_TASK
+    if _RATE_LIMIT_PRUNE_TASK is not None and not _RATE_LIMIT_PRUNE_TASK.done():
+        return False
+    if not _rate_limit_enabled() or not hasattr(supabase, "rpc"):
+        logger.info(
+            "Rate-limit cleanup not started: the durable limiter is not in use."
+        )
+        return False
+    _RATE_LIMIT_PRUNE_TASK = asyncio.create_task(_rate_limit_cleanup_loop())
+    return True
+
+
+async def stop_rate_limit_cleanup() -> None:
+    global _RATE_LIMIT_PRUNE_TASK
+    task = _RATE_LIMIT_PRUNE_TASK
+    _RATE_LIMIT_PRUNE_TASK = None
+    if task is None:
+        return
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+    except Exception as exc:  # pragma: no cover - defensive
+        logger.error(
+            "Stopping the rate-limit cleanup task failed (%s).", type(exc).__name__
+        )
+
+
+async def send_password_reset_email(recipient_email: str, reset_link: str) -> bool:
+    """Send the reset link through the Resend API without logging it."""
+    if not RESEND_API_KEY or not PASSWORD_RESET_FROM:
+        logger.error(
+            "Password reset email not sent: RESEND_API_KEY and PASSWORD_RESET_FROM must both be configured."
+        )
+        return False
+
+    subject = "Reset your AI Study Assistant password"
+    text_body = (
+        "We received a request to reset your AI Study Assistant password.\n\n"
+        f"Open this link to choose a new password:\n{reset_link}\n\n"
+        f"The link expires in {PASSWORD_RESET_TOKEN_TTL_MINUTES} minutes and can only be used once.\n"
+        "If you did not request a password reset, you can safely ignore this email.\n"
+    )
+    html_body = (
+        "<div style=\"font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.6;color:#0A0A0A;\">"
+        "<h2 style=\"margin:0 0 12px;\">Reset your password</h2>"
+        "<p>We received a request to reset your AI Study Assistant password.</p>"
+        f"<p><a href=\"{reset_link}\" style=\"display:inline-block;padding:12px 20px;"
+        "background:#FF5722;color:#FDFBF7;border-radius:999px;text-decoration:none;font-weight:600;\">"
+        "Choose a new password</a></p>"
+        f"<p>The link expires in {PASSWORD_RESET_TOKEN_TTL_MINUTES} minutes and can only be used once.</p>"
+        "<p>If you did not request a password reset, you can safely ignore this email.</p>"
+        "</div>"
+    )
+
+    payload = {
+        "from": PASSWORD_RESET_FROM,
+        "to": [recipient_email],
+        "subject": subject,
+        "text": text_body,
+        "html": html_body,
+    }
+    headers = {
+        "Authorization": f"Bearer {RESEND_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=RESEND_REQUEST_TIMEOUT_SECONDS) as client:
+            response = await client.post(RESEND_EMAILS_ENDPOINT, json=payload, headers=headers)
+    except Exception as exc:
+        logger.error("Password reset email could not reach the email provider (%s).", type(exc).__name__)
+        return False
+
+    if response.status_code >= 400:
+        logger.error(
+            "Password reset email provider rejected the request with status %s.",
+            response.status_code,
+        )
+        return False
+
+    return True
+
+
+@api_router.post("/auth/forgot-password")
+async def forgot_password(
+    req: ForgotPasswordRequest,
+    request: Request,
+    background_tasks: BackgroundTasks,
+):
+    email = str(req.email).strip().lower()
+    generic_response = {"message": PASSWORD_RESET_GENERIC_MESSAGE}
+
+    # Throttle repeated requests per address and per client so the endpoint cannot
+    # be used to flood a mailbox or the email provider.
+    if _is_rate_limited(
+        f"email:{email}",
+        PASSWORD_RESET_EMAIL_MAX_PER_WINDOW,
+        PASSWORD_RESET_RATE_WINDOW_SECONDS,
+        PASSWORD_RESET_EMAIL_COOLDOWN_SECONDS,
+    ):
+        return generic_response
+
+    if _is_rate_limited(
+        f"ip:{_client_ip(request)}",
+        PASSWORD_RESET_IP_MAX_PER_WINDOW,
+        PASSWORD_RESET_RATE_WINDOW_SECONDS,
+    ):
+        raise HTTPException(
+            status_code=429,
+            detail="Too many password reset requests. Please try again later."
+        )
+
+    try:
+        user = _find_user_by_email(email)
+    except Exception as exc:
+        logger.error("Password reset user lookup failed (%s).", type(exc).__name__)
+        return generic_response
+
+    user_id = str((user or {}).get("id") or (user or {}).get("_id") or "")
+    if not user:
+        return generic_response
+
+    if not user_id:
+        logger.error("Password reset skipped: user record has no id.")
+        return generic_response
+
+    raw_token = _generate_reset_token()
+    token_hash = _hash_reset_token(raw_token)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=PASSWORD_RESET_TOKEN_TTL_MINUTES)
+
+    try:
+        _invalidate_user_reset_tokens(user_id)
+        _store_reset_token(user_id, token_hash, expires_at)
+    except Exception as exc:
+        logger.error("Storing the password reset token failed (%s).", type(exc).__name__)
+        return generic_response
+
+    background_tasks.add_task(send_password_reset_email, email, _build_password_reset_link(raw_token))
+    return generic_response
+
+
+def _reset_token_was_consumed(token_hash: str) -> bool:
+    """Best-effort confirmation used only when the RPC returns no explicit
+    verdict. Unknown outcomes are treated as consumed so a genuine reset is not
+    reported as a failure."""
+    try:
+        record = _find_reset_token_record(token_hash)
+    except Exception as exc:
+        logger.warning("Could not verify password reset token state (%s).", type(exc).__name__)
+        return True
+    if record is None:
+        return True
+    return _reset_token_state(record) != "valid"
+
+
+@api_router.post("/auth/reset-password")
+async def reset_password(req: ResetPasswordRequest):
+    password_error = _validate_new_password(req.new_password)
+    if password_error:
+        raise HTTPException(status_code=400, detail=password_error)
+
+    token = (req.token or "").strip()
+    if not (PASSWORD_RESET_TOKEN_MIN_LENGTH <= len(token) <= PASSWORD_RESET_TOKEN_MAX_LENGTH):
+        raise HTTPException(status_code=400, detail=PASSWORD_RESET_INVALID_LINK_MESSAGE)
+
+    token_hash = _hash_reset_token(token)
+
+    try:
+        record = _find_reset_token_record(token_hash)
+    except Exception as exc:
+        logger.error("Password reset token lookup failed (%s).", type(exc).__name__)
+        raise HTTPException(status_code=503, detail=PASSWORD_RESET_UNAVAILABLE_MESSAGE)
+
+    token_state = _reset_token_state(record)
+    if record is None or token_state in {"used", "expired"}:
+        raise HTTPException(status_code=400, detail=PASSWORD_RESET_INVALID_LINK_MESSAGE)
+
+    try:
+        new_password_hash = hash_password(req.new_password)
+    except ValueError:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Password must be no more than {PASSWORD_MAX_LENGTH} bytes long.",
+        )
+
+    if not hasattr(supabase, "rpc"):
+        logger.error("Password reset unavailable: the database RPC client is not configured.")
+        raise HTTPException(status_code=503, detail=PASSWORD_RESET_UNAVAILABLE_MESSAGE)
+
+    try:
+        rpc_result = supabase.rpc(
+            "reset_user_password",
+            {"p_token_hash": token_hash, "p_new_password_hash": new_password_hash},
+        ).execute()
+        rpc_data = getattr(rpc_result, "data", None)
+    except Exception as exc:
+        # The RPC raises when the token is unknown, expired, or already used.
+        logger.warning("reset_user_password rejected the reset request (%s).", type(exc).__name__)
+        raise HTTPException(status_code=400, detail=PASSWORD_RESET_INVALID_LINK_MESSAGE)
+
+    verdict = _interpret_reset_rpc_result(rpc_data)
+    if verdict is not None:
+        if verdict is False:
+            raise HTTPException(status_code=400, detail=PASSWORD_RESET_INVALID_LINK_MESSAGE)
+    elif not _reset_token_was_consumed(token_hash):
+        raise HTTPException(status_code=400, detail=PASSWORD_RESET_INVALID_LINK_MESSAGE)
+
+    # Belt and braces: the redeemed token must never be replayable, even when the
+    # RPC payload did not report an explicit verdict. Idempotent on schemas that
+    # already have a `used_at` column; harmless when they do not.
+    try:
+        (
+            supabase
+            .table("password_reset_tokens")
+            .update({"used_at": datetime.now(timezone.utc).isoformat()})
+            .eq("token_hash", token_hash)
+            .execute()
+        )
+    except Exception as exc:  # pragma: no cover - depends on the deployed schema
+        logger.warning("Could not mark the redeemed reset token as used (%s).", type(exc).__name__)
+
+    logger.info("Password reset completed for an existing account.")
+    return {"message": "Your password has been reset. You can now log in with your new password."}
+
+
 # File upload
 @api_router.post("/documents/upload")
 async def upload_document(request: Request, file: UploadFile = File(...)):
     user = await get_current_user(request)
 
-    filename = getattr(file, "filename", "") or ""
-    content_type = (file.content_type or "application/octet-stream").lower()
-    if content_type not in ALLOWED_UPLOAD_MIME_TYPES:
-        raise HTTPException(status_code=415, detail="Unsupported file type. Upload PDF, DOCX, PPTX, or TXT files only.")
+    filename = _sanitize_upload_filename(getattr(file, "filename", ""))
+    ext = _upload_extension(filename)
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        allowed = ", ".join(sorted(ALLOWED_UPLOAD_EXTENSIONS))
+        raise HTTPException(
+            status_code=415,
+            detail=f"Unsupported file type. Allowed types: {allowed}.",
+        )
 
-    file_content = await file.read()
-    if len(file_content) == 0:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-    if len(file_content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail=f"Uploaded file exceeds the {MAX_UPLOAD_BYTES} byte limit.")
-
-    ext = filename.split(".")[-1].lower() if "." in filename else "bin"
-    if content_type == "application/pdf" and ext not in {"pdf"}:
-        raise HTTPException(status_code=415, detail="PDF uploads must use a .pdf extension.")
-    if content_type.endswith("wordprocessingml.document") and ext not in {"docx"}:
-        raise HTTPException(status_code=415, detail="DOCX uploads must use a .docx extension.")
-    if content_type.endswith("presentationml.presentation") and ext not in {"pptx"}:
-        raise HTTPException(status_code=415, detail="PPTX uploads must use a .pptx extension.")
-    if content_type == "text/plain" and ext not in {"txt", "md", "rtf"}:
-        raise HTTPException(status_code=415, detail="TXT uploads must use a .txt, .md, or .rtf extension.")
-
+    # The declared content type is not trusted; the extension chooses the parser
+    # and the type stored/served with the document.
+    content_type = UPLOAD_CONTENT_TYPES[ext]
+    file_content = await _read_upload_with_limit(file, MAX_UPLOAD_BYTES)
     storage_path = f"{APP_NAME}/uploads/{user['id']}/{uuid.uuid4()}.{ext}"
-    result = put_object(storage_path, file_content, content_type)
 
+    try:
+        result = put_object(storage_path, file_content, content_type)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Storing the uploaded document failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="File storage is temporarily unavailable. Please try again.",
+        ) from exc
+    
     extracted_text = extract_text_from_file(file_content, content_type)
 
     doc_id = str(uuid.uuid4())
     doc = {
         "id": doc_id,
         "user_id": user["id"],
-        "original_filename": file.filename,
+        "original_filename": filename,
         "storage_path": result["path"],
         "content_type": content_type,
         "size": result["size"],
@@ -3439,9 +5360,19 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
         "is_deleted": False,
         "created_at": datetime.now(timezone.utc).isoformat()
     }
-
-    await db.documents.insert_one(doc)
-
+    
+    try:
+        await db.documents.insert_one(doc)
+    except Exception:
+        # Never leave an object behind that no row will ever reference.
+        try:
+            delete_object(storage_path)
+        except Exception as cleanup_exc:  # pragma: no cover - best effort
+            logger.error(
+                "Could not remove an orphaned upload (%s).", type(cleanup_exc).__name__
+            )
+        raise
+    
     response_doc = normalize_supabase_id(doc) or dict(doc)
     response_doc.pop("extracted_text", None)
     return response_doc
@@ -3474,19 +5405,35 @@ async def get_document_file(doc_id: str, request: Request):
     if not storage_path:
         raise HTTPException(status_code=404, detail="Document file not found")
 
+    # Ownership is already enforced by the query above; this refuses a stored
+    # path that does not sit inside this user's own prefix, so a poisoned row
+    # cannot turn the download into an arbitrary object read.
+    if not storage_path_belongs_to_user(storage_path, user["id"]):
+        logger.error("Refusing to serve a document stored outside the owner's prefix.")
+        raise HTTPException(status_code=404, detail="Document file not found")
+
     try:
         file_bytes, _ = get_object(storage_path)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="Document file not found")
+    except Exception as exc:
+        logger.error("Reading the stored document failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="File storage is temporarily unavailable. Please try again.",
+        ) from exc
 
     content_type = doc.get("content_type") or "application/octet-stream"
-    filename = doc.get("original_filename") or "document"
+    filename = _sanitize_upload_filename(doc.get("original_filename") or "document")
+    # Only PDFs render safely inline for the in-app preview; everything else is
+    # handed to the browser as a download instead of being rendered on the API origin.
+    disposition = "inline" if content_type == "application/pdf" else "attachment"
 
     return Response(
         content=file_bytes,
         media_type=content_type,
         headers={
-            "Content-Disposition": f'inline; filename="{filename}"'
+            "Content-Disposition": f'{disposition}; filename="{filename}"'
         }
     )
 
@@ -3507,6 +5454,34 @@ async def get_document(doc_id: str, request: Request):
     response_doc.pop("extracted_text", None)
     response_doc.pop("_id", None)
     return response_doc
+
+@api_router.get("/documents/{doc_id}/summaries")
+async def list_document_summaries(doc_id: str, request: Request):
+    """Existing summaries for one owned document, newest first."""
+    user = await get_current_user(request)
+    doc = await db.documents.find_one({"_id": doc_id, "user_id": user["id"], "is_deleted": False})
+    if not doc:
+        doc = await db.documents.find_one({"id": doc_id, "user_id": user["id"], "is_deleted": False})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    try:
+        rows = await db.summaries.find({"document_id": doc_id, "user_id": user["id"]}).to_list(100)
+    except Exception as exc:
+        logger.warning("Loading summaries failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Summaries are temporarily unavailable. Please try again.",
+        ) from exc
+    items: List[Dict[str, Any]] = []
+    for row in rows:
+        item = ensure_response_id(row)
+        if item is None:
+            continue
+        item.pop("user_id", None)
+        items.append(item)
+    items.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
+    return {"summaries": items}
+
 
 @api_router.delete("/documents/{doc_id}")
 async def delete_document(doc_id: str, request: Request):
@@ -3606,12 +5581,17 @@ async def generate_knowledge_assessment(map_id: str, request: Request):
 @api_router.post("/ai/summary")
 async def generate_summary(req: SummaryRequest, request: Request):
     user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
     doc = await db.documents.find_one({"_id": req.document_id, "user_id": user["id"], "is_deleted": False})
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     
-    existing = await db.summaries.find_one({"document_id": req.document_id, "summary_type": req.summary_type})
-    if existing:
+    existing = await db.summaries.find_one({
+        "document_id": req.document_id,
+        "summary_type": req.summary_type,
+        "user_id": user["id"],
+    })
+    if existing and str(existing.get("document_id")) == str(req.document_id):
         existing = ensure_response_id(existing) or existing
         return existing
     
@@ -3621,25 +5601,31 @@ async def generate_summary(req: SummaryRequest, request: Request):
     
     prompt_templates = {
         "short": (
-            "Summarize the source material in 3-5 sentences using only information explicitly stated in the document. "
-            "Do not invent facts, dates, examples, formulas, definitions, or names that are not present in the text. "
-            "If a point is unclear or missing, say so briefly rather than guessing.\n\n"
+            "Summarise the source material in 3-5 sentences using only information explicitly stated in the document. "
+            "Open with the single most important idea. Do not invent facts, dates, examples, formulas, definitions, or names. "
+            "If a key point is unclear or missing, say so instead of guessing.\n\n"
             f"Source text:\n{text[:4000]}"
         ),
         "detailed": (
-            "Create a detailed but accurate summary based only on the source material. Include: "
-            "1. Main topics 2. Key concepts 3. Important definitions 4. Formulas or processes if stated 5. Exam-relevant takeaways. "
-            "Do not add unsupported claims or assumptions. If important information is missing from the source, say that clearly.\n\n"
+            "Turn the source material into structured revision notes using only what the document states. "
+            "Use exactly these headings, in this order:\n"
+            "1. Overview\n2. Key concepts and definitions\n3. Key facts\n4. Examples from the document\n"
+            "5. Formulas or processes (only if stated)\n6. Revision checklist\n\n"
+            "Rules: every definition, fact and example must come from the source; follow the document's own wording closely; "
+            "write 'Not covered in this document.' under any heading the source does not support; do not add outside knowledge, "
+            "opinions or invented examples.\n\n"
             f"Source text:\n{text[:6000]}"
         ),
         "bullet_points": (
-            "Summarize the material in clear bullet points using only content explicitly present in the document. "
-            "Do not infer missing facts. Group ideas logically and keep the wording precise.\n\n"
+            "Summarise the material as grouped bullet points using only content explicitly present in the document. "
+            "Use short group headings such as Definitions, Key facts, Examples and Formulas, with one idea per bullet. "
+            "Do not infer missing facts, and omit any group the document does not cover.\n\n"
             f"Source text:\n{text[:5000]}"
         ),
         "timeline": (
-            "If the source includes a sequence of events, create a timeline. Otherwise, organize the material by chronological or logical order "
-            "without adding facts not present in the text.\n\n"
+            "If the source describes a sequence of events or steps, build a timeline in the order the document gives them. "
+            "If the source has no ordering, reply 'This document does not describe a sequence of events.' and instead list the "
+            "document's logical steps. Never add dates, names or facts that are not in the text.\n\n"
             f"Source text:\n{text[:5000]}"
         ),
     }
@@ -3668,6 +5654,7 @@ async def generate_summary(req: SummaryRequest, request: Request):
 @api_router.post("/ai/tutor")
 async def ai_tutor(req: TutorRequest, request: Request):
     user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
     doc = await db.documents.find_one({"_id": req.document_id, "user_id": user["id"], "is_deleted": False})
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -3715,8 +5702,9 @@ async def ai_tutor(req: TutorRequest, request: Request):
 @api_router.post("/ai/quiz")
 async def generate_quiz(req: QuizRequest, request: Request):
     user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
 
-    safe_question_count = max(3, min(int(req.num_questions or 3), 8))
+    safe_question_count = max(3, min(int(req.num_questions or 3), MAX_QUIZ_QUESTIONS))
     max_context_chars = 3200
     combined_text = ""
     for doc_id in req.document_ids[:3]:
@@ -3729,18 +5717,28 @@ async def generate_quiz(req: QuizRequest, request: Request):
     if not combined_text:
         raise HTTPException(status_code=400, detail="No text found in documents")
 
-    question_types_str = ", ".join(req.question_types[:3])
+    # Only request question types that validation and grading both understand.
+    supported_types = [qtype for qtype in (req.question_types or []) if qtype in QUIZ_QUESTION_TYPES]
+    if not supported_types:
+        supported_types = ["multiple_choice"]
+    question_types_str = ", ".join(supported_types[:4])
 
-    prompt = f"""Generate exactly {safe_question_count} concise quiz questions from this material.
-Question types: {question_types_str}
+    focus_line = f"Focus the quiz on this topic: {str(req.topic).strip()}.\n" if req.topic and str(req.topic).strip() else ""
+    prompt = f"""Generate exactly {safe_question_count} quiz questions from the material below.
+Question types to use: {question_types_str}
 Difficulty: {req.difficulty}
-
+{focus_line}
 Rules:
-- Use only the source material provided.
-- Do not invent facts, authors, dates, or examples that do not appear in the text.
-- Return valid JSON only.
-- Each question must include: type, question, options (for multiple choice), correct_answer, explanation.
-- For multiple choice, use exactly 4 options and a valid correct answer label such as "A".
+- Use only the source material. Every question and every correct answer must be answerable from the text.
+- Never invent facts, numbers, authors, dates or examples that do not appear in the text.
+- Each question must test a different idea: no duplicates and no near-duplicates of another question.
+- Questions must be unambiguous and have exactly one defensible correct answer.
+- Include a short "topic" label (2-4 words) taken from the document, so weak areas can be tracked.
+- Include a one-sentence "explanation" that quotes or closely paraphrases the supporting evidence.
+- "multiple_choice": exactly 4 distinct answer texts in "options", and "correct_answer" as the option letter "A"-"D".
+- "true_false": no options, "correct_answer" is "true" or "false".
+- "short_answer" and "fill_in_blank": no options, put the expected answer in "answer" and keep it short.
+- Return valid JSON only, with no markdown fences and no commentary.
 
 Material:
 {combined_text}
@@ -3750,9 +5748,24 @@ Return ONLY valid JSON in this exact shape:
   "questions": [
     {{
       "type": "multiple_choice",
+      "topic": "...",
       "question": "...",
-      "options": ["A", "B", "C", "D"],
+      "options": ["...", "...", "...", "..."],
       "correct_answer": "A",
+      "explanation": "..."
+    }},
+    {{
+      "type": "true_false",
+      "topic": "...",
+      "question": "...",
+      "correct_answer": "true",
+      "explanation": "..."
+    }},
+    {{
+      "type": "short_answer",
+      "topic": "...",
+      "question": "...",
+      "answer": "...",
       "explanation": "..."
     }}
   ]
@@ -3766,7 +5779,7 @@ Return ONLY valid JSON in this exact shape:
     try:
         cleaned_quiz = strip_markdown_fences(quiz_content)
         quiz_data = json.loads(cleaned_quiz)
-        quiz_data = validate_quiz_payload(quiz_data)
+        quiz_data = sanitize_quiz_payload(quiz_data, max_questions=safe_question_count)
     except (ValueError, TypeError, json.JSONDecodeError) as exc:
         raise HTTPException(status_code=502, detail=f"The AI returned invalid quiz JSON: {exc}") from exc
 
@@ -3782,6 +5795,145 @@ Return ONLY valid JSON in this exact shape:
 
     await db.quizzes.insert_one(quiz_doc)
     return normalize_supabase_id(quiz_doc) or dict(quiz_doc)
+
+# Namespace for deriving a quiz result's primary key from the attempt that produced it.
+# Deriving the id (rather than adding a column and unique index) means the existing
+# table's primary key alone makes a repeated save collapse onto the original row.
+QUIZ_RESULT_ID_NAMESPACE = uuid.UUID("1d4f9f0a-6b1e-5c47-9b0e-62d5a7c3f8a1")
+MAX_QUIZ_ATTEMPT_ID_LENGTH = 128
+
+
+def _quiz_result_id_for_attempt(user_id: str, quiz_id: str, attempt_id: str) -> str:
+    """Stable primary key for one (user, quiz, attempt) triple."""
+    return str(uuid.uuid5(QUIZ_RESULT_ID_NAMESPACE, f"{user_id}:{quiz_id}:{attempt_id}"))
+
+
+def _is_duplicate_quiz_result_error(exc: Exception) -> bool:
+    """True when the database rejected a second row for the same attempt."""
+    text = str(exc).lower()
+    return (
+        "duplicate key" in text
+        or "unique constraint" in text
+        or "unique violation" in text
+        or "23505" in text
+    )
+
+
+async def _find_quiz_result_for_attempt(user_id: str, result_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        row = await db.quiz_results.find_one({"id": result_id, "user_id": user_id})
+    except Exception:
+        # A missing table (or a transient read failure) is treated as "nothing stored
+        # yet"; the insert below reports the real failure to the student.
+        return None
+    if not row:
+        return None
+    normalized_row = normalize_supabase_id(dict(row)) or dict(row)
+    normalized_row.pop("_id", None)
+    return normalized_row
+
+
+@api_router.post("/quizzes/{quiz_id}/results")
+async def submit_quiz_result(quiz_id: str, req: QuizResultRequest, request: Request):
+    """Grade a submitted quiz and store the attempt for progress tracking.
+
+    The submission is idempotent per attempt: the client sends one ``attempt_id``
+    and reuses it when retrying a save, so a retry (or a concurrent duplicate of
+    the same request) returns the already-stored attempt instead of inserting a
+    second ``quiz_results`` row. A genuinely new attempt sends a new id and is
+    stored separately.
+    """
+    user = await get_current_user(request)
+
+    quiz = await db.quizzes.find_one({"id": quiz_id, "user_id": user["id"]})
+    if not quiz:
+        raise HTTPException(status_code=404, detail="Quiz not found")
+    quiz = normalize_supabase_id(quiz) or dict(quiz)
+
+    attempt_id = str(req.attempt_id).strip() if req.attempt_id is not None else ""
+    if len(attempt_id) > MAX_QUIZ_ATTEMPT_ID_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"attempt_id must be at most {MAX_QUIZ_ATTEMPT_ID_LENGTH} characters.",
+        )
+    if not attempt_id:
+        # Legacy clients that never send an attempt id keep the old behaviour:
+        # each submission is its own attempt and is stored separately.
+        attempt_id = str(uuid.uuid4())
+
+    graded = grade_quiz_submission(quiz.get("quiz_data") or {}, req.answers)
+    if not graded["total_questions"]:
+        raise HTTPException(status_code=400, detail="This quiz has no questions to grade.")
+
+    result_doc = {
+        "id": _quiz_result_id_for_attempt(user["id"], quiz_id, attempt_id),
+        "user_id": user["id"],
+        "quiz_id": quiz_id,
+        "document_ids": quiz.get("document_ids") or [],
+        "difficulty": quiz.get("difficulty") or "medium",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    result_doc.update(graded)
+
+    # A retry of a save that already landed returns the stored attempt verbatim
+    # instead of re-inserting (or re-grading) it.
+    existing = await _find_quiz_result_for_attempt(user["id"], result_doc["id"])
+    if existing is not None:
+        return {**existing, "attempt_id": attempt_id, "saved": True, "duplicate": True}
+
+    saved = True
+    try:
+        await db.quiz_results.insert_one(result_doc)
+    except Exception as exc:
+        # Two concurrent duplicates can both pass the read above; the second insert
+        # then trips the primary key. That race is a successful save, not an error.
+        if _is_duplicate_quiz_result_error(exc):
+            existing = await _find_quiz_result_for_attempt(user["id"], result_doc["id"])
+            if existing is not None:
+                return {**existing, "attempt_id": attempt_id, "saved": True, "duplicate": True}
+        # Grading must still reach the student if persistence is unavailable.
+        saved = False
+        logger.warning("Storing the quiz result failed (%s).", type(exc).__name__)
+
+    return {**result_doc, "attempt_id": attempt_id, "saved": saved, "duplicate": False}
+
+
+@api_router.get("/quizzes/{quiz_id}")
+async def get_quiz(quiz_id: str, request: Request):
+    user = await get_current_user(request)
+    quiz = await db.quizzes.find_one({"id": quiz_id, "user_id": user["id"]})
+    if not quiz:
+        raise HTTPException(status_code=404, detail="Quiz not found")
+    return normalize_supabase_id(quiz) or dict(quiz)
+
+
+@api_router.get("/quiz-attempts")
+async def list_quiz_attempts(request: Request, limit: int = 100):
+    """Previous quiz attempts for the signed-in user, newest first."""
+    user = await get_current_user(request)
+    rows = await _get_user_quiz_results(user["id"], limit=max(1, min(int(limit or 100), 200)))
+    return {"attempts": rows}
+
+
+@api_router.get("/quiz-attempts/{result_id}")
+async def get_quiz_attempt(result_id: str, request: Request):
+    user = await get_current_user(request)
+    try:
+        row = await db.quiz_results.find_one({"id": result_id, "user_id": user["id"]})
+    except Exception:
+        row = None
+    if not row:
+        raise HTTPException(status_code=404, detail="Quiz attempt not found")
+    normalized = normalize_supabase_id(row) or dict(row)
+    normalized.pop("_id", None)
+    return normalized
+
+
+@api_router.get("/progress/quiz-performance")
+async def get_quiz_performance(request: Request):
+    user = await get_current_user(request)
+    return await _get_user_quiz_performance(user["id"])
+
 
 def _is_question_library_table_missing(err: Exception) -> bool:
     text = str(err).lower()
@@ -3892,6 +6044,484 @@ async def list_question_sets(request: Request):
         ]
         results.append(normalized_set)
     return results
+
+
+@api_router.delete("/question-library/sets/{set_id}")
+async def delete_question_set(set_id: str, request: Request):
+    user = await get_current_user(request)
+    try:
+        existing = await db.question_sets.find_one({"id": set_id, "user_id": user["id"]})
+        if not existing:
+            raise HTTPException(status_code=404, detail="Question set not found")
+        try:
+            questions = await db.question_set_questions.find(
+                {"user_id": user["id"], "question_set_id": set_id}
+            ).to_list(1000)
+            for item in questions:
+                await db.question_set_questions.delete_one({"id": (item or {}).get("id"), "user_id": user["id"]})
+        except Exception as exc:
+            if not _is_question_library_table_missing(exc):
+                raise
+        await db.question_sets.delete_one({"id": set_id, "user_id": user["id"]})
+    except HTTPException:
+        raise
+    except Exception as exc:
+        if not _is_question_library_table_missing(exc):
+            raise
+        MEMORY_STORE["question_sets"] = [
+            row for row in MEMORY_STORE.get("question_sets", [])
+            if not (str(row.get("id")) == str(set_id) and str(row.get("user_id")) == str(user["id"]))
+        ]
+        MEMORY_STORE["question_set_questions"] = [
+            row for row in MEMORY_STORE.get("question_set_questions", [])
+            if str(row.get("question_set_id")) != str(set_id)
+        ]
+    return {"deleted": True, "id": set_id}
+
+
+# ---------------------------------------------------------------------------
+# Mock exams (separate from quizzes)
+# ---------------------------------------------------------------------------
+MOCK_EXAM_DIFFICULTIES = {"easy", "medium", "hard", "exam_level"}
+MOCK_EXAM_MAX_QUESTIONS = 30
+
+
+def _mock_exam_storage_error(exc: Exception) -> HTTPException:
+    text = str(exc).lower()
+    if "could not find the table" in text or "pgrst205" in text or "does not exist" in text:
+        return HTTPException(
+            status_code=503,
+            detail="Mock exams are not available yet. Apply migration 20261216_010_mock_exams_and_flashcards.sql and try again.",
+        )
+    return HTTPException(status_code=503, detail="Mock exams are temporarily unavailable.")
+
+
+def _mock_question_for_student(question: Dict[str, Any]) -> Dict[str, Any]:
+    item = dict(question or {})
+    item.pop("correct_answer", None)
+    item.pop("answer", None)
+    item.pop("explanation", None)
+    return item
+
+
+def _mock_exam_public(exam: Dict[str, Any]) -> Dict[str, Any]:
+    item = normalize_supabase_id(dict(exam)) or dict(exam)
+    item.pop("_id", None)
+    item.pop("user_id", None)
+    exam_data = item.get("exam_data") if isinstance(item.get("exam_data"), dict) else {}
+    item["exam_data"] = {
+        **exam_data,
+        "questions": [
+            _mock_question_for_student(question)
+            for question in exam_data.get("questions") or []
+            if isinstance(question, dict)
+        ],
+    }
+    return item
+
+
+def _mock_attempt_public(attempt: Dict[str, Any], include_graded_questions: bool = True) -> Dict[str, Any]:
+    item = normalize_supabase_id(dict(attempt)) or dict(attempt)
+    item.pop("_id", None)
+    item.pop("user_id", None)
+    if not include_graded_questions:
+        item.pop("questions", None)
+        item.pop("answers", None)
+    return item
+
+
+def _mock_attempt_summary(attempt: Dict[str, Any]) -> Dict[str, Any]:
+    item = _mock_attempt_public(attempt, include_graded_questions=False)
+    item.pop("by_topic", None)
+    item.pop("weak_topics", None)
+    return item
+
+
+@api_router.post("/mock-exams/generate")
+async def generate_mock_exam(req: MockExamGenerateRequest, request: Request):
+    user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
+
+    subject = str(req.subject or "").strip()[:120]
+    topic = str(req.topic or "").strip()[:120]
+    document_id = str(req.document_id or "").strip()
+    if not document_id and not (subject or topic):
+        raise HTTPException(status_code=400, detail="Choose a document, or enter a subject or topic for the mock exam.")
+
+    source_text = ""
+    document_title = ""
+    if document_id:
+        doc = await db.documents.find_one({"_id": document_id, "user_id": user["id"], "is_deleted": False})
+        if not doc:
+            doc = await db.documents.find_one({"id": document_id, "user_id": user["id"], "is_deleted": False})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+        source_text = str(doc.get("extracted_text") or "")[:6000]
+        if not source_text.strip():
+            raise HTTPException(status_code=400, detail="This document has no text to build an exam from.")
+        document_title = str(doc.get("original_filename") or "Untitled document")[:140]
+
+    difficulty = str(req.difficulty or "medium").strip().lower()
+    if difficulty not in MOCK_EXAM_DIFFICULTIES:
+        difficulty = "medium"
+    duration = max(5, min(int(req.duration_minutes or 30), 240))
+    question_count = max(1, min(int(req.num_questions or 10), MOCK_EXAM_MAX_QUESTIONS))
+    supported = [qtype for qtype in (req.question_types or []) if qtype in QUIZ_QUESTION_TYPES]
+    if not supported:
+        supported = ["multiple_choice", "true_false", "fill_in_blank", "short_answer"]
+    types_text = ", ".join(supported[:4])
+    focus = " ".join(part for part in [subject, topic] if part) or document_title or "General study"
+
+    if source_text:
+        material_block = f"Use this document as the only source:\n{source_text}"
+    else:
+        material_block = (
+            "No document was provided. Write original school-level practice questions on the "
+            f"subject/topic below. Use widely taught facts only. Focus: {focus}."
+        )
+
+    prompt = f"""Create a mock exam for a student.
+Title suggestion: {focus} practice mock exam
+Difficulty: {difficulty}
+Question types: {types_text}
+Number of questions: {question_count}
+
+Rules:
+- These are original AI-generated practice questions, not official examination-board or past-paper questions.
+- Every question must have one clear correct answer and a short explanation.
+- Give each question a short topic label (2-4 words) for weak-topic analysis.
+- multiple_choice: 4 distinct options, correct_answer is the letter A-D.
+- true_false: correct_answer is true or false.
+- fill_in_blank and short_answer: put the expected answer in answer.
+- Return JSON only with no markdown.
+
+{material_block}
+
+Return ONLY this JSON shape:
+{{"questions": [{{"type": "multiple_choice", "topic": "...", "question": "...", "options": ["...", "...", "...", "..."], "correct_answer": "A", "explanation": "..."}}]}}"""
+
+    try:
+        raw = await llm_generate(
+            system="You are an exam writer. Return valid JSON only. Never claim questions are official past papers.",
+            prompt=prompt,
+        )
+        cleaned = strip_markdown_fences(raw)
+        payload = json.loads(cleaned)
+        exam_questions = sanitize_quiz_payload(payload, max_questions=question_count)["questions"]
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=502, detail=f"The AI returned invalid mock-exam JSON: {exc}") from exc
+
+    default_topic = topic or subject or document_title or "General"
+    for item in exam_questions:
+        if not str(item.get("topic") or "").strip():
+            item["topic"] = default_topic[:80]
+
+    title = (req.title or "").strip()[:140] or f"{focus} practice mock exam"[:140]
+    now = datetime.now(timezone.utc).isoformat()
+    exam_doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "document_id": document_id or None,
+        "title": title,
+        "subject": subject or None,
+        "topic": topic or None,
+        "difficulty": difficulty,
+        "duration_minutes": duration,
+        "question_count": len(exam_questions),
+        "exam_data": {
+            "title": title,
+            "instructions": (
+                "Answer all questions. The timer starts when you press Start exam. "
+                "Your answers are saved as you work. These are original AI-generated practice questions, not past papers."
+            ),
+            "source_type": "document" if document_id else "topic",
+            "source_label": "original_ai_practice",
+            "questions": exam_questions,
+        },
+        "status": "ready",
+        "created_at": now,
+        "updated_at": now,
+    }
+    try:
+        await db.mock_exams.insert_one(exam_doc)
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    return _mock_exam_public(exam_doc)
+
+
+@api_router.get("/mock-exams")
+async def list_mock_exams(request: Request):
+    user = await get_current_user(request)
+    try:
+        rows = await db.mock_exams.find({"user_id": user["id"]}).sort([("created_at", -1)]).to_list(100)
+        attempts = await db.mock_exam_attempts.find({"user_id": user["id"]}).to_list(500)
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    counts: Dict[str, Dict[str, int]] = {}
+    for attempt in attempts:
+        exam_id = str((attempt or {}).get("exam_id") or "")
+        bucket = counts.setdefault(exam_id, {"attempts": 0, "completed": 0, "in_progress": 0})
+        bucket["attempts"] += 1
+        if attempt.get("status") == "completed":
+            bucket["completed"] += 1
+        elif attempt.get("status") == "in_progress":
+            bucket["in_progress"] += 1
+    exams = []
+    for row in rows:
+        item = _mock_exam_public(row)
+        item["attempt_counts"] = counts.get(str(item.get("id")), {"attempts": 0, "completed": 0, "in_progress": 0})
+        exams.append(item)
+    return {"mock_exams": exams}
+
+
+@api_router.get("/mock-exams/attempts")
+async def list_mock_exam_attempts(request: Request, status: Optional[str] = None):
+    user = await get_current_user(request)
+    try:
+        rows = await db.mock_exam_attempts.find({"user_id": user["id"]}).sort([("created_at", -1)]).to_list(200)
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    if status in {"in_progress", "completed"}:
+        rows = [row for row in rows if (row or {}).get("status") == status]
+    return {"attempts": [_mock_attempt_summary(row) for row in rows]}
+
+
+@api_router.get("/mock-exams/attempts/{attempt_id}")
+async def get_mock_exam_attempt(attempt_id: str, request: Request):
+    user = await get_current_user(request)
+    try:
+        attempt = await db.mock_exam_attempts.find_one({"id": attempt_id, "user_id": user["id"]})
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Mock-exam attempt not found")
+    return _mock_attempt_public(attempt, include_graded_questions=True)
+
+
+@api_router.get("/mock-exams/{exam_id}")
+async def get_mock_exam(exam_id: str, request: Request):
+    user = await get_current_user(request)
+    try:
+        exam = await db.mock_exams.find_one({"id": exam_id, "user_id": user["id"]})
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    if not exam:
+        raise HTTPException(status_code=404, detail="Mock exam not found")
+    response = _mock_exam_public(exam)
+    try:
+        attempts = await db.mock_exam_attempts.find(
+            {"exam_id": exam_id, "user_id": user["id"]}
+        ).sort([("created_at", -1)]).to_list(50)
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    active = next((row for row in attempts if (row or {}).get("status") == "in_progress"), None)
+    response["active_attempt"] = _mock_attempt_public(active) if active else None
+    response["attempts"] = [_mock_attempt_summary(row) for row in attempts]
+    return response
+
+
+@api_router.post("/mock-exams/{exam_id}/attempts")
+async def start_mock_exam_attempt(exam_id: str, request: Request):
+    user = await get_current_user(request)
+    try:
+        exam = await db.mock_exams.find_one({"id": exam_id, "user_id": user["id"]})
+        if not exam:
+            raise HTTPException(status_code=404, detail="Mock exam not found")
+        existing_rows = await db.mock_exam_attempts.find(
+            {"exam_id": exam_id, "user_id": user["id"]}
+        ).sort([("created_at", -1)]).to_list(50)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    active = next((row for row in existing_rows if (row or {}).get("status") == "in_progress"), None)
+    if active:
+        return _mock_attempt_public(active)
+    exam = normalize_supabase_id(exam) or dict(exam)
+    now_dt = datetime.now(timezone.utc)
+    duration = int(exam.get("duration_minutes") or 30)
+    attempt = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "exam_id": exam_id,
+        "exam_title": exam.get("title") or "Mock exam",
+        "status": "in_progress",
+        "duration_minutes": duration,
+        "started_at": now_dt.isoformat(),
+        "deadline_at": (now_dt + timedelta(minutes=duration)).isoformat(),
+        "completed_at": None,
+        "answers": {},
+        "flags": [],
+        "total_questions": len((exam.get("exam_data") or {}).get("questions") or []),
+        "answered": 0,
+        "correct": 0,
+        "incorrect": 0,
+        "accuracy_percent": 0,
+        "questions": [],
+        "by_topic": [],
+        "weak_topics": [],
+        "created_at": now_dt.isoformat(),
+        "updated_at": now_dt.isoformat(),
+    }
+    try:
+        await db.mock_exam_attempts.insert_one(attempt)
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    return _mock_attempt_public(attempt)
+
+
+@api_router.put("/mock-exams/attempts/{attempt_id}")
+async def save_mock_exam_attempt(attempt_id: str, req: MockExamSaveRequest, request: Request):
+    user = await get_current_user(request)
+    try:
+        attempt = await db.mock_exam_attempts.find_one({"id": attempt_id, "user_id": user["id"]})
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Mock-exam attempt not found")
+    if attempt.get("status") == "completed":
+        raise HTTPException(status_code=409, detail="This mock exam has already been submitted.")
+    deadline = attempt.get("deadline_at")
+    if deadline:
+        try:
+            if datetime.now(timezone.utc) > _parse_iso_datetime(deadline):
+                raise HTTPException(status_code=409, detail="Time is up. Submit the exam to see your result.")
+        except ValueError:
+            pass
+    flags = sorted({int(value) for value in (req.flags or []) if str(value).lstrip('-').isdigit() and int(value) >= 0})
+    updates = {
+        "answers": dict(req.answers or {}),
+        "flags": flags,
+        "answered": sum(1 for value in (req.answers or {}).values() if str(value or '').strip()),
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    try:
+        await db.mock_exam_attempts.update_one(
+            {"id": attempt_id, "user_id": user["id"]},
+            {"$set": updates},
+        )
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    return _mock_attempt_public({**dict(attempt), **updates})
+
+
+@api_router.post("/mock-exams/attempts/{attempt_id}/submit")
+async def submit_mock_exam_attempt(attempt_id: str, req: MockExamSubmitRequest, request: Request):
+    user = await get_current_user(request)
+    try:
+        attempt = await db.mock_exam_attempts.find_one({"id": attempt_id, "user_id": user["id"]})
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    if not attempt:
+        raise HTTPException(status_code=404, detail="Mock-exam attempt not found")
+    if attempt.get("status") == "completed":
+        return _mock_attempt_public(attempt)
+    try:
+        exam = await db.mock_exams.find_one({"id": attempt.get("exam_id"), "user_id": user["id"]})
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    if not exam:
+        raise HTTPException(status_code=404, detail="Mock exam not found")
+    exam = normalize_supabase_id(exam) or dict(exam)
+    now_dt = datetime.now(timezone.utc)
+    expired = False
+    deadline = attempt.get("deadline_at")
+    if deadline:
+        try:
+            expired = now_dt > _parse_iso_datetime(deadline)
+        except ValueError:
+            expired = False
+    # After the deadline, grade only answers that were saved before time ran
+    # out. A late request must not replace them with new answers.
+    effective_answers = dict(attempt.get("answers") or {}) if expired else dict(req.answers or {})
+    graded = grade_quiz_submission(exam.get("exam_data") or {}, effective_answers)
+    if not graded["total_questions"]:
+        raise HTTPException(status_code=400, detail="This mock exam has no questions to grade.")
+    now = now_dt.isoformat()
+    if expired:
+        stored_flags = attempt.get("flags") or []
+        flags = sorted({int(value) for value in stored_flags if str(value).lstrip('-').isdigit() and int(value) >= 0})
+    else:
+        flags = sorted({int(value) for value in (req.flags or []) if str(value).lstrip('-').isdigit() and int(value) >= 0})
+    updates = {
+        "status": "completed",
+        "completed_at": now,
+        "updated_at": now,
+        "answers": effective_answers,
+        "flags": flags,
+        **graded,
+    }
+    try:
+        await db.mock_exam_attempts.update_one(
+            {"id": attempt_id, "user_id": user["id"]},
+            {"$set": updates},
+        )
+    except Exception as exc:
+        raise _mock_exam_storage_error(exc) from exc
+    return _mock_attempt_public({**dict(attempt), **updates})
+
+
+# ---------------------------------------------------------------------------
+# Question bank (original practice questions, not official past papers)
+# ---------------------------------------------------------------------------
+@api_router.get("/question-bank/subjects")
+async def get_question_bank_subjects(request: Request):
+    await get_current_user(request)
+    return {
+        "subjects": question_bank.list_subjects(),
+        "source_note": "Original practice questions written for this app. They are not official examination-board or past-paper questions.",
+    }
+
+
+@api_router.get("/question-bank/questions")
+async def get_question_bank_questions(
+    request: Request,
+    subject: Optional[str] = None,
+    topic: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    question_type: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: int = 50,
+):
+    await get_current_user(request)
+    questions = question_bank.search_questions(
+        subject=subject, topic=topic, difficulty=difficulty,
+        q=q, question_type=question_type, limit=limit,
+    )
+    return {
+        "questions": questions,
+        "total": len(questions),
+        "source_note": "Original practice questions written for this app. They are not official examination-board or past-paper questions.",
+    }
+
+
+@api_router.get("/question-bank/practice-set")
+async def get_question_bank_practice_set(
+    request: Request,
+    subject: Optional[str] = None,
+    topic: Optional[str] = None,
+    difficulty: Optional[str] = None,
+    question_type: Optional[str] = None,
+    count: int = 8,
+):
+    await get_current_user(request)
+    questions = question_bank.practice_set(
+        subject=subject, topic=topic, difficulty=difficulty,
+        question_type=question_type, count=count,
+    )
+    return {
+        "questions": questions,
+        "total": len(questions),
+        "source_note": "Original practice questions written for this app. They are not official examination-board or past-paper questions.",
+    }
+
+
+@api_router.post("/question-bank/grade")
+async def grade_question_bank(req: QuestionBankGradeRequest, request: Request):
+    await get_current_user(request)
+    if not req.answers:
+        raise HTTPException(status_code=400, detail="Answer at least one question before checking.")
+    return question_bank.grade_practice(req.answers)
 
 
 @api_router.get("/admin/library/catalog")
@@ -4129,6 +6759,7 @@ def normalize_flashcard_cards(cards: Optional[List[Dict[str, Any]]]) -> List[Dic
 @api_router.post("/ai/flashcards")
 async def generate_flashcards(req: FlashcardRequest, request: Request):
     user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
     doc = await db.documents.find_one({"_id": req.document_id, "user_id": user["id"], "is_deleted": False})
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
@@ -4167,13 +6798,17 @@ Format as JSON:
         flashcard_data = {"flashcards": [], "error": "Failed to parse flashcards"}
 
     flashcard_set_id = str(uuid.uuid4())
+    document_name = doc.get("original_filename") or doc.get("filename") or doc.get("name") or "Untitled Document"
+    set_name = (req.name or "").strip()[:120] or document_name
     normalized_cards = normalize_flashcard_cards(flashcard_data.get("flashcards", []))
     flashcard_doc = {
         "id": flashcard_set_id,
         "user_id": user["id"],
         "document_id": req.document_id,
-        "document_name": doc.get("original_filename") or doc.get("filename") or doc.get("name") or "Untitled Document",
+        "document_name": document_name,
+        "name": set_name,
         "flashcards": normalized_cards,
+        "study_progress": {},
         "created_at": datetime.now(timezone.utc).isoformat(),
         "updated_at": datetime.now(timezone.utc).isoformat(),
     }
@@ -4211,62 +6846,241 @@ async def create_flashcard_set(req: FlashcardSetRequest, request: Request):
 
 
 @api_router.get("/flashcards")
-async def list_flashcards(request: Request):
+async def list_flashcards(request: Request, document_id: Optional[str] = None):
     user = await get_current_user(request)
-    flashcards = await db.flashcard_sets.find({"user_id": user["id"]}).sort([("created_at", -1)]).to_list(1000)
+    query: Dict[str, Any] = {"user_id": user["id"]}
+    if document_id:
+        doc = await db.documents.find_one({"_id": document_id, "user_id": user["id"], "is_deleted": False})
+        if not doc:
+            doc = await db.documents.find_one({"id": document_id, "user_id": user["id"], "is_deleted": False})
+        if not doc:
+            raise HTTPException(status_code=404, detail="Document not found")
+        query["document_id"] = document_id
+    flashcards = await db.flashcard_sets.find(query).sort([("created_at", -1)]).to_list(1000)
     normalized_flashcards: List[Dict[str, Any]] = []
     for f in flashcards:
         normalized = ensure_response_id(f)
         if normalized is not None:
+            normalized.setdefault("name", normalized.get("document_name") or "Flashcard set")
+            normalized.setdefault("study_progress", {})
             normalized["flashcards"] = normalize_flashcard_cards(normalized.get("flashcards", []))
             normalized_flashcards.append(normalized)
     return normalized_flashcards
 
 
-@api_router.get("/flashcards/{flashcard_set_id}")
-async def get_flashcard_set(flashcard_set_id: str, request: Request):
-    user = await get_current_user(request)
-    flashcard_set = await db.flashcard_sets.find_one({"id": flashcard_set_id, "user_id": user["id"]})
-    if not flashcard_set:
-        raise HTTPException(status_code=404, detail="Flashcard set not found")
-    normalized = ensure_response_id(flashcard_set) or dict(flashcard_set)
-    normalized["flashcards"] = normalize_flashcard_cards(normalized.get("flashcards", []))
+async def _find_flashcard_set(user_id: str, set_id: str) -> Optional[Dict[str, Any]]:
+    row = await db.flashcard_sets.find_one({"id": set_id, "user_id": user_id})
+    if not row:
+        return None
+    normalized = normalize_supabase_id(row) or dict(row)
+    normalized.pop("_id", None)
+    normalized.setdefault("name", normalized.get("document_name") or "Flashcard set")
+    normalized.setdefault("study_progress", {})
+    normalized.setdefault("flashcards", [])
     return normalized
 
 
-@api_router.put("/flashcards/{flashcard_set_id}")
-async def update_flashcard_set(flashcard_set_id: str, req: FlashcardSetRequest, request: Request):
+@api_router.get("/flashcards/{set_id}")
+async def get_flashcard_set(set_id: str, request: Request):
     user = await get_current_user(request)
-    existing = await db.flashcard_sets.find_one({"id": flashcard_set_id, "user_id": user["id"]})
+    row = await _find_flashcard_set(user["id"], set_id)
+    if not row:
+        raise HTTPException(status_code=404, detail="Flashcard set not found")
+    return row
+
+
+@api_router.put("/flashcards/{set_id}")
+async def update_flashcard_set(set_id: str, req: FlashcardUpdateRequest, request: Request):
+    user = await get_current_user(request)
+    existing = await _find_flashcard_set(user["id"], set_id)
     if not existing:
         raise HTTPException(status_code=404, detail="Flashcard set not found")
+    updates: Dict[str, Any] = {"updated_at": datetime.now(timezone.utc).isoformat()}
+    if req.name is not None:
+        name = req.name.strip()[:120]
+        if not name:
+            raise HTTPException(status_code=400, detail="Set name cannot be empty.")
+        updates["name"] = name
+    if req.flashcards is not None:
+        cards = []
+        for index, card in enumerate(req.flashcards, start=1):
+            front = (card.front or "").strip()[:400]
+            back = (card.back or "").strip()[:1200]
+            if not front or not back:
+                raise HTTPException(status_code=400, detail=f"Card {index} needs both a front and a back.")
+            item = {"front": front, "back": back}
+            hint = (card.hint or "").strip()[:300]
+            if hint:
+                item["hint"] = hint
+            cards.append(item)
+        if not cards:
+            raise HTTPException(status_code=400, detail="A flashcard set needs at least one card.")
+        updates["flashcards"] = cards
+    try:
+        await db.flashcard_sets.update_one({"id": set_id, "user_id": user["id"]}, {"$set": updates})
+    except Exception as exc:
+        logger.warning("Updating flashcard set failed (%s).", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Flashcards are temporarily unavailable.") from exc
+    return {**existing, **updates}
 
-    normalized_cards = normalize_flashcard_cards([card.model_dump() for card in req.flashcards])
-    if not normalized_cards:
-        raise HTTPException(status_code=400, detail="At least one flashcard is required.")
 
-    payload = {
-        "name": req.name.strip() or existing.get("name") or existing.get("document_name") or "Untitled Deck",
-        "document_id": req.document_id or existing.get("document_id"),
-        "document_name": req.document_name or existing.get("document_name") or "Untitled Deck",
-        "flashcards": normalized_cards,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+@api_router.delete("/flashcards/{set_id}")
+async def delete_flashcard_set(set_id: str, request: Request):
+    user = await get_current_user(request)
+    existing = await _find_flashcard_set(user["id"], set_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Flashcard set not found")
+    try:
+        await db.flashcard_sets.delete_one({"id": set_id, "user_id": user["id"]})
+    except Exception as exc:
+        logger.warning("Deleting flashcard set failed (%s).", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Flashcards are temporarily unavailable.") from exc
+    return {"deleted": True, "id": set_id}
+
+
+@api_router.put("/flashcards/{set_id}/progress")
+async def update_flashcard_progress(set_id: str, req: FlashcardProgressRequest, request: Request):
+    user = await get_current_user(request)
+    existing = await _find_flashcard_set(user["id"], set_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Flashcard set not found")
+    cards = existing.get("flashcards") or []
+    if req.card_index < 0 or req.card_index >= len(cards):
+        raise HTTPException(status_code=400, detail="Card index is out of range.")
+    state = req.result.strip().lower()
+    if state not in {"known", "difficult", "reviewed"}:
+        raise HTTPException(status_code=400, detail="Progress result must be known, difficult or reviewed.")
+    progress = dict(existing.get("study_progress") or {})
+    key = str(req.card_index)
+    previous = progress.get(key) if isinstance(progress.get(key), dict) else {}
+    progress[key] = {
+        "status": state,
+        "reviews": int(previous.get("reviews") or 0) + 1,
+        "last_reviewed": datetime.now(timezone.utc).isoformat(),
     }
-    await db.flashcard_sets.update_one({"id": flashcard_set_id, "user_id": user["id"]}, {"$set": payload})
-    row = await db.flashcard_sets.find_one({"id": flashcard_set_id, "user_id": user["id"]})
-    normalized = ensure_response_id(row) or dict(row or {})
-    normalized["flashcards"] = normalize_flashcard_cards(normalized.get("flashcards", []))
+    try:
+        await db.flashcard_sets.update_one(
+            {"id": set_id, "user_id": user["id"]},
+            {"$set": {"study_progress": progress, "updated_at": datetime.now(timezone.utc).isoformat()}},
+        )
+    except Exception as exc:
+        logger.warning("Saving flashcard progress failed (%s).", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Flashcard progress could not be saved.") from exc
+    return {**existing, "study_progress": progress}
+
+# Study planner and calendar
+
+PLANNER_STATUSES = {"planned", "completed", "missed", "rescheduled", "cancelled"}
+
+
+def _planner_missing_storage(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return (
+        "could not find the table" in text
+        or "pgrst205" in text
+        or "undefined table" in text
+        or "does not exist" in text
+        or "relation" in text and "study_plan_sessions" in text
+    )
+
+
+def _planner_storage_error(exc: Exception) -> HTTPException:
+    if _planner_missing_storage(exc):
+        return HTTPException(
+            status_code=503,
+            detail=(
+                "The planner is not available yet. Apply migration "
+                "20261212_006_study_plan_sessions.sql and try again."
+            ),
+        )
+    return HTTPException(status_code=503, detail="The planner is temporarily unavailable.")
+
+
+def _planner_public_plan(plan: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not plan:
+        return None
+    normalized = normalize_supabase_id(dict(plan)) or dict(plan)
+    normalized.pop("_id", None)
+    normalized.pop("user_id", None)
     return normalized
 
 
-@api_router.delete("/flashcards/{flashcard_set_id}")
-async def delete_flashcard_set(flashcard_set_id: str, request: Request):
-    user = await get_current_user(request)
-    existing = await db.flashcard_sets.find_one({"id": flashcard_set_id, "user_id": user["id"]})
-    if not existing:
-        raise HTTPException(status_code=404, detail="Flashcard set not found")
-    await db.flashcard_sets.delete_one({"id": flashcard_set_id, "user_id": user["id"]})
-    return {"success": True, "deleted_id": flashcard_set_id}
+def _planner_public_session(row: Dict[str, Any], now: Optional[datetime] = None) -> Dict[str, Any]:
+    item = normalize_supabase_id(dict(row)) or dict(row)
+    item.pop("_id", None)
+    item.pop("user_id", None)
+    item["display_status"] = planner.effective_status(item, now)
+    return item
+
+
+async def _planner_latest_plan(user_id: str, plan_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    if plan_id:
+        plan = await db.study_plans.find_one({"id": plan_id, "user_id": user_id})
+        if plan is None:
+            plan = await db.study_plans.find_one({"_id": plan_id, "user_id": user_id})
+        return plan
+    return await db.study_plans.find_one({"user_id": user_id}, sort=[("created_at", -1)])
+
+
+async def _planner_sessions_for(user_id: str, plan_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    query: Dict[str, Any] = {"user_id": user_id}
+    if plan_id:
+        query["plan_id"] = plan_id
+    try:
+        rows = await db.study_plan_sessions.find(query).sort([("start_at", 1)]).to_list(5000)
+    except Exception as exc:
+        raise _planner_storage_error(exc) from exc
+    return [normalize_supabase_id(dict(row)) or dict(row) for row in rows]
+
+
+async def _planner_find_session(user_id: str, session_id: str) -> Optional[Dict[str, Any]]:
+    try:
+        row = await db.study_plan_sessions.find_one({"id": session_id, "user_id": user_id})
+    except Exception as exc:
+        raise _planner_storage_error(exc) from exc
+    if not row:
+        return None
+    return normalize_supabase_id(dict(row)) or dict(row)
+
+
+def _planner_session_times(start_at: Any, duration_minutes: Any) -> tuple:
+    start = planner.parse_datetime(start_at, "start_at")
+    try:
+        duration = int(duration_minutes)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("duration_minutes must be a whole number.") from exc
+    if duration < planner.MIN_SESSION_MINUTES or duration > planner.MAX_SESSION_MINUTES:
+        raise ValueError(
+            f"A study session must be between {planner.MIN_SESSION_MINUTES} and "
+            f"{planner.MAX_SESSION_MINUTES} minutes."
+        )
+    return start, start + timedelta(minutes=duration), duration
+
+
+async def _planner_find_conflict(
+    user_id: str,
+    start: datetime,
+    end: datetime,
+    *,
+    exclude_ids: Optional[set] = None,
+) -> Optional[Dict[str, Any]]:
+    excluded = {str(value) for value in (exclude_ids or set())}
+    rows = await _planner_sessions_for(user_id)
+    for row in rows:
+        if str(row.get("id")) in excluded:
+            continue
+        if str(row.get("status") or "").lower() == "cancelled":
+            continue
+        try:
+            other_start = planner.parse_datetime(row.get("start_at"))
+            other_end = planner.parse_datetime(row.get("end_at"))
+        except ValueError:
+            continue
+        if planner.overlaps(start, end, other_start, other_end):
+            return row
+    return None
+
+
 
 
 @api_router.post("/flashcards/{flashcard_set_id}/cards")
@@ -4310,110 +7124,1007 @@ async def remove_flashcard_from_set(flashcard_set_id: str, card_index: int, requ
 # Study planner
 @api_router.post("/ai/study-plan")
 async def generate_study_plan(req: StudyPlanRequest, request: Request):
+    """Generate a validated, draft study plan. Sessions are created on approval."""
     user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
+
+    if req.daily_study_time < planner.MIN_DAILY_MINUTES or req.daily_study_time > planner.MAX_DAILY_MINUTES:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"daily_study_time must be between {planner.MIN_DAILY_MINUTES} and "
+                f"{planner.MAX_DAILY_MINUTES} minutes."
+            ),
+        )
+
+    try:
+        start = planner.parse_date(req.start_date, "start_date") if req.start_date else planner.next_monday()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if start.weekday() != 0:
+        start = start - timedelta(days=start.weekday())
+
     request_settings = _coerce_study_plan_request(req)
 
-    user_profile = await db.users.find_one({"id": user["id"]}) or {}
+    user_profile = await db.users.find_one({"_id": user["id"]}, {"_id": 0}) or {}
     if not user_profile:
-        user_profile = await db.users.find_one({"_id": user["id"]}) or {}
-    subjects = user_profile.get("subjects") or user_profile.get("study_preferences", {}).get("subjects", []) or [request_settings["subject"]]
-    curriculum = user_profile.get("curriculum") or user_profile.get("study_preferences", {}).get("curriculum", "")
+        user_profile = await db.users.find_one({"id": user["id"]}, {"_id": 0}) or {}
+    subjects = [str(item) for item in (user_profile.get("subjects") or []) if str(item).strip()]
+    curriculum = str(user_profile.get("curriculum") or "").strip()
+    performance = await _get_user_quiz_performance(user["id"])
+    weak_topics = [
+        f"{row.get('topic')} ({row.get('accuracy_percent')}%)"
+        for row in (performance.get("weak_topics") or [])[:5]
+    ]
 
-    prompt = f"""Create a personalized study plan for a student.
+    exam_dates = []
+    raw_exam_dates = list(req.exam_dates or [])
+    if req.exam_date and not raw_exam_dates:
+        raw_exam_dates = [{"date": req.exam_date, "label": "Exam"}]
+    for item in raw_exam_dates:
+        if not isinstance(item, dict):
+            continue
+        raw_date = item.get("date") or item.get("exam_date") or ""
+        try:
+            exam_dates.append({
+                "date": planner.parse_date(raw_date, "exam date").isoformat(),
+                "subject": str(item.get("subject") or item.get("name") or item.get("label") or "Exam")[:80],
+            })
+        except ValueError:
+            continue
+    exam_dates.sort(key=lambda item: item["date"])
 
-Profile:
+    weeks_target = request_settings["weeks_count"]
+    if exam_dates and not req.weeks_count:
+        try:
+            earliest = planner.parse_date(exam_dates[0]["date"])
+            weeks_target = max(1, min(planner.MAX_PLAN_WEEKS, ((earliest - start).days + 6) // 7))
+        except ValueError:
+            pass
+
+    prompt = f"""Create a realistic {weeks_target}-week study plan.
+
+Student profile:
 - Title: {request_settings['title']}
 - Subject: {request_settings['subject']}
-- Topics: {', '.join(request_settings['topics']) if request_settings['topics'] else 'General revision'}
+- Topics: {', '.join(request_settings['topics']) or 'General revision'}
 - Goal: {request_settings['goal']}
-- Subjects: {', '.join(subjects) if isinstance(subjects, list) else str(subjects)}
-- Curriculum: {curriculum}
-- Daily study time available: {request_settings['daily_study_time']} minutes
+- Subjects: {', '.join(subjects) or 'not set'}
+- Curriculum: {curriculum or 'not set'}
+- Plan starts: {start.isoformat()} (a Monday)
+- Available study time: {request_settings['daily_study_time']} minutes per day
 - Available days: {', '.join(request_settings['available_days'])}
-- Exam dates: {json.dumps(request_settings['exam_dates'])}
-- Weeks: {request_settings['weeks_count']}
+- Exam dates: {json.dumps(exam_dates)}
+- Weak topics from real quiz results: {', '.join(weak_topics) or 'none yet'}
 
-Create a realistic weekly study schedule. Ensure the days are from the available_days list and all task durations fit within the total time budget. Format as JSON:
+Rules:
+- Return exactly {weeks_target} week(s), and days from Monday to Sunday.
+- Never schedule more than {request_settings['daily_study_time']} minutes in one day.
+- Include at least one rest day per week. Include short breaks; do not overload the student.
+- Prioritise weak topics and approaching exams. Do not invent exam dates.
+- Each task needs a subject, a specific topic, duration_minutes, task_type, and an optional start_time (HH:MM, 24-hour, local).
+- Use task types: review, practice, flashcards, past_paper, summary.
+- No duplicate tasks. Keep each task between 10 and 180 minutes.
+- Return valid JSON only, with no markdown fences and no commentary.
+
+Return ONLY this shape:
 {{
-  "title": "My Study Plan",
-  "subject": "Math",
-  "topics": ["Algebra", "Geometry"],
-  "goal": "Target 85%",
-  "daily_study_time": 60,
-  "available_days": ["Monday", "Wednesday", "Friday"],
   "weeks": [
     {{
       "week_number": 1,
       "days": [
-        {{
-          "day": "Monday",
-          "tasks": [
-            {{
-              "subject": "Math",
-              "topic": "Algebra",
-              "duration_minutes": 30,
-              "task_type": "review",
-              "focus": "Use active recall and short practice questions"
-            }}
-          ]
-        }}
+        {{"day": "Monday", "tasks": [
+          {{"subject": "Mathematics", "topic": "Quadratic equations", "duration_minutes": 40, "task_type": "practice", "start_time": "16:00", "notes": "Focus on factorising"}}
+        ]}}
       ]
     }}
   ]
 }}"""
 
-    plan_content = await llm_generate(
-        system="You are an expert study planner. Create realistic, balanced study schedules. Always return valid JSON.",
-        prompt=prompt,
-    )
+    def validate(payload: Any) -> None:
+        planner.validate_plan_data(payload, request_settings["daily_study_time"], start)
 
-    plan_data = _build_fallback_study_plan(req)
     try:
-        if isinstance(plan_content, str):
-            cleaned = strip_markdown_fences(plan_content)
-            if cleaned:
-                parsed = json.loads(cleaned)
-                plan_data = _normalize_study_plan_data(parsed)
-                plan_data["generated_from_ai"] = True
-    except (TypeError, ValueError, json.JSONDecodeError):
-        plan_data = _build_fallback_study_plan(req)
+        raw_plan = await llm_generate_json(
+            system=(
+                "You are an expert study planner. Build balanced schedules that respect the "
+                "student's real available time. Return JSON only."
+            ),
+            prompt=prompt,
+            validator=validate,
+        )
+    except HTTPException as exc:
+        if exc.status_code == 502 and "invalid JSON" in str(exc.detail):
+            fallback = _build_fallback_study_plan(req)
+            fallback["exam_dates"] = exam_dates or request_settings["exam_dates"]
+            plan_data = fallback
+        else:
+            raise
+    else:
+        try:
+            normalized = planner.validate_plan_data(raw_plan, request_settings["daily_study_time"], start)
+        except ValueError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        plan_data = {
+            "start_date": normalized["start_date"],
+            "daily_study_time": normalized["daily_study_time"],
+            "weeks": normalized["weeks"],
+            "warnings": normalized["warnings"],
+            "title": request_settings["title"],
+            "subject": request_settings["subject"],
+            "topics": request_settings["topics"],
+            "goal": request_settings["goal"],
+            "exam_dates": exam_dates or request_settings["exam_dates"],
+            "available_days": request_settings["available_days"],
+            "weeks_count": weeks_target,
+            "generated_at": planner.iso_utc(planner.utc_now()),
+            "status": "draft",
+        }
 
-    generic_defaults = {
-        "title": "My Study Plan",
-        "subject": "General study",
-        "goal": "Build confidence and improve performance",
-    }
-    for key, default_value in generic_defaults.items():
-        if str(plan_data.get(key) or "").strip() in {"", default_value}:
-            plan_data[key] = request_settings.get(key, plan_data.get(key))
-
-    plan_data["title"] = plan_data.get("title") or request_settings["title"]
-    plan_data["subject"] = plan_data.get("subject") or request_settings["subject"]
-    plan_data["goal"] = plan_data.get("goal") or request_settings["goal"]
-    plan_data["exam_dates"] = request_settings["exam_dates"]
-    plan_data["available_days"] = plan_data.get("available_days") or request_settings["available_days"]
-    plan_data["daily_study_time"] = plan_data.get("daily_study_time") or request_settings["daily_study_time"]
-    plan_data["weeks_count"] = plan_data.get("weeks_count") or request_settings["weeks_count"]
-
-    plan_id = str(uuid.uuid4())
     plan_doc = {
-        "id": plan_id,
+        "id": str(uuid.uuid4()),
         "user_id": user["id"],
         "plan_data": plan_data,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": planner.iso_utc(planner.utc_now()),
+    }
+    try:
+        await db.study_plans.insert_one(plan_doc)
+    except Exception as exc:
+        logger.warning("Storing the study plan failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="The study plan could not be saved. Please try again.",
+        ) from exc
+
+    public_plan = _planner_public_plan(plan_doc) or {}
+    return {
+        **public_plan,
+        "user_id": user["id"],
+        "plan_data": plan_data,
+        "plan": public_plan,
+        "warnings": plan_data.get("warnings", []),
     }
 
-    await db.study_plans.insert_one(plan_doc)
-    return normalize_supabase_id(plan_doc) or dict(plan_doc)
 
 @api_router.get("/study-plan/current")
 async def get_current_study_plan(request: Request):
     user = await get_current_user(request)
-    plan = await db.study_plans.find_one({"user_id": user["id"]}, sort=[("created_at", -1)])
+    plan = await _planner_latest_plan(user["id"])
     if not plan:
         return {"plan_data": {"weeks": []}}
     plan = ensure_response_id(plan) or plan
     return plan
+
+
+@api_router.get("/planner/plan")
+async def get_planner_plan(request: Request):
+    user = await get_current_user(request)
+    plan = await _planner_latest_plan(user["id"])
+
+    # The header counters describe the user's whole calendar, so manual sessions
+    # count too. The `sessions` list stays scoped to the current plan.
+    now = planner.utc_now()
+    counts = {"planned": 0, "completed": 0, "missed": 0}
+    try:
+        all_rows = await _planner_sessions_for(user["id"])
+    except HTTPException:
+        all_rows = []
+    for row in all_rows or []:
+        status = _planner_public_session(row, now).get("display_status")
+        if status in counts:
+            counts[status] += 1
+
+    if not plan:
+        return {"plan": None, "sessions": [], "counts": counts}
+    plan = normalize_supabase_id(dict(plan)) or dict(plan)
+    sessions = await _planner_sessions_for(user["id"], str(plan.get("id")))
+    public_sessions = [_planner_public_session(row, now) for row in sessions]
+    return {
+        "plan": _planner_public_plan(plan),
+        "sessions": public_sessions,
+        "counts": counts,
+    }
+
+
+@api_router.post("/planner/plans/{plan_id}/approve")
+async def approve_study_plan(plan_id: str, request: Request):
+    """Create calendar sessions from a draft plan, exactly once per task."""
+    user = await get_current_user(request)
+    plan = await _planner_latest_plan(user["id"], plan_id)
+    if not plan:
+        raise HTTPException(status_code=404, detail="Study plan not found")
+    plan = normalize_supabase_id(dict(plan)) or dict(plan)
+
+    plan_data = plan.get("plan_data") if isinstance(plan.get("plan_data"), dict) else {}
+    try:
+        normalized = planner.validate_plan_data(
+            plan_data,
+            int(plan_data.get("daily_study_time") or planner.DEFAULT_DAILY_MINUTES),
+            plan_data.get("start_date"),
+        )
+        rows = planner.build_session_rows(str(plan.get("id")), str(user["id"]), normalized)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    try:
+        existing_rows = await db.study_plan_sessions.find({
+            "user_id": user["id"],
+            "plan_id": str(plan.get("id")),
+        }).to_list(5000)
+    except Exception as exc:
+        raise _planner_storage_error(exc) from exc
+    existing_keys = {str(row.get("dedupe_key")) for row in existing_rows}
+
+    created = 0
+    skipped = 0
+    for row in rows:
+        if row["dedupe_key"] in existing_keys:
+            skipped += 1
+            continue
+        try:
+            await db.study_plan_sessions.insert_one(row)
+            existing_keys.add(row["dedupe_key"])
+            created += 1
+        except Exception as exc:
+            text = str(exc).lower()
+            if "duplicate" in text or "unique" in text or "23505" in text:
+                skipped += 1
+                continue
+            raise _planner_storage_error(exc) from exc
+
+    # Mark the stored plan as approved without changing its task content.
+    if created or skipped:
+        try:
+            updated_plan_data = dict(plan_data)
+            updated_plan_data["status"] = "approved"
+            await db.study_plans.update_one(
+                {"id": str(plan.get("id")), "user_id": user["id"]},
+                {"$set": {"plan_data": updated_plan_data}},
+            )
+        except Exception:
+            logger.warning("Marking the study plan as approved failed; sessions were created.")
+
+    sessions = [_planner_public_session(row) for row in rows]
+    return {
+        "created": created,
+        "skipped": skipped,
+        "total": len(rows),
+        "sessions": sessions,
+        "warnings": normalized.get("warnings") or [],
+    }
+
+
+@api_router.get("/planner/calendar")
+async def get_planner_calendar(
+    request: Request,
+    start: Optional[str] = Query(None),
+    end: Optional[str] = Query(None),
+):
+    user = await get_current_user(request)
+    today = planner.utc_now().date()
+    try:
+        window_start = planner.parse_date(start, "start") if start else today - timedelta(days=today.weekday())
+        window_end = planner.parse_date(end, "end") if end else window_start + timedelta(days=7)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if window_end <= window_start:
+        raise HTTPException(status_code=400, detail="end must be after start.")
+    if (window_end - window_start).days > 92:
+        raise HTTPException(status_code=400, detail="The calendar window is limited to 92 days.")
+
+    sessions = await _planner_sessions_for(user["id"])
+    now = planner.utc_now()
+    start_dt = datetime.combine(window_start, datetime.min.time(), tzinfo=timezone.utc)
+    end_dt = datetime.combine(window_end, datetime.min.time(), tzinfo=timezone.utc)
+    selected = []
+    for row in sessions:
+        try:
+            session_start = planner.parse_datetime(row.get("start_at"))
+        except ValueError:
+            continue
+        if start_dt <= session_start < end_dt:
+            selected.append(_planner_public_session(row, now))
+    return {
+        "start": window_start.isoformat(),
+        "end": window_end.isoformat(),
+        "sessions": selected,
+    }
+
+
+@api_router.post("/planner/sessions")
+async def create_planner_session(req: PlannerSessionRequest, request: Request):
+    user = await get_current_user(request)
+    subject = (req.subject or "").strip()
+    topic = (req.topic or "").strip()
+    if not subject and not topic:
+        raise HTTPException(status_code=400, detail="A subject or topic is required.")
+    try:
+        start, end, duration = _planner_session_times(req.start_at, req.duration_minutes)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    conflict = await _planner_find_conflict(user["id"], start, end)
+    if conflict:
+        raise HTTPException(status_code=409, detail="This session overlaps another study session.")
+
+    plan_id = (req.plan_id or "").strip() or None
+    if plan_id:
+        plan = await _planner_latest_plan(user["id"], plan_id)
+        if not plan:
+            raise HTTPException(status_code=404, detail="Study plan not found")
+
+    now = planner.iso_utc(planner.utc_now())
+    row = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "plan_id": plan_id,
+        "dedupe_key": f"manual:{uuid.uuid4()}",
+        "subject": subject or topic,
+        "topic": topic or subject,
+        "title": (req.title or f"{subject or topic}: {topic or subject}")[:140],
+        "notes": (req.notes or "")[:300],
+        "start_at": planner.iso_utc(start),
+        "end_at": planner.iso_utc(end),
+        "duration_minutes": duration,
+        "status": "planned",
+        "source": "manual",
+        "completed_at": None,
+        "created_at": now,
+        "updated_at": now,
+    }
+    try:
+        await db.study_plan_sessions.insert_one(row)
+    except Exception as exc:
+        raise _planner_storage_error(exc) from exc
+    return _planner_public_session(row)
+
+
+@api_router.put("/planner/sessions/{session_id}")
+async def update_planner_session(session_id: str, req: PlannerSessionUpdateRequest, request: Request):
+    user = await get_current_user(request)
+    existing = await _planner_find_session(user["id"], session_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Study session not found")
+
+    if req.expected_updated_at and str(existing.get("updated_at") or "") != str(req.expected_updated_at):
+        raise HTTPException(
+            status_code=409,
+            detail="This session changed in another tab. Reload it and try again.",
+        )
+
+    if str(existing.get("status")) == "completed" and (
+        req.start_at is not None or req.duration_minutes is not None
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="A completed session cannot be moved. Reopen it first if you need to change it.",
+        )
+
+    updated = dict(existing)
+    if req.subject is not None:
+        updated["subject"] = req.subject.strip()[:80] or updated.get("subject") or "Study"
+    if req.topic is not None:
+        updated["topic"] = req.topic.strip()[:120]
+    if req.title is not None:
+        updated["title"] = req.title.strip()[:140]
+    if req.notes is not None:
+        updated["notes"] = req.notes.strip()[:300]
+
+    start = planner.parse_datetime(existing.get("start_at"))
+    end = planner.parse_datetime(existing.get("end_at"))
+    duration = int(existing.get("duration_minutes") or 30)
+    if req.start_at is not None or req.duration_minutes is not None:
+        try:
+            start, end, duration = _planner_session_times(
+                req.start_at if req.start_at is not None else existing.get("start_at"),
+                req.duration_minutes if req.duration_minutes is not None else existing.get("duration_minutes"),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        conflict = await _planner_find_conflict(
+            user["id"], start, end, exclude_ids={session_id}
+        )
+        if conflict:
+            raise HTTPException(status_code=409, detail="This session overlaps another study session.")
+        updated["start_at"] = planner.iso_utc(start)
+        updated["end_at"] = planner.iso_utc(end)
+        updated["duration_minutes"] = duration
+
+    if req.status is not None:
+        status = req.status.strip().lower()
+        if status not in PLANNER_STATUSES:
+            raise HTTPException(status_code=400, detail="Unsupported session status.")
+        updated["status"] = status
+        updated["completed_at"] = planner.iso_utc(planner.utc_now()) if status == "completed" else None
+
+    updated["updated_at"] = planner.iso_utc(planner.utc_now())
+    try:
+        await db.study_plan_sessions.update_one(
+            {"id": session_id, "user_id": user["id"]},
+            {"$set": {
+                "subject": updated["subject"],
+                "topic": updated["topic"],
+                "title": updated.get("title"),
+                "notes": updated.get("notes"),
+                "start_at": updated["start_at"],
+                "end_at": updated["end_at"],
+                "duration_minutes": updated["duration_minutes"],
+                "status": updated["status"],
+                "completed_at": updated.get("completed_at"),
+                "updated_at": updated["updated_at"],
+            }},
+        )
+    except Exception as exc:
+        raise _planner_storage_error(exc) from exc
+    return _planner_public_session(updated)
+
+
+@api_router.delete("/planner/sessions/{session_id}")
+async def delete_planner_session(session_id: str, request: Request):
+    user = await get_current_user(request)
+    existing = await _planner_find_session(user["id"], session_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Study session not found")
+    try:
+        await db.study_plan_sessions.delete_one({"id": session_id, "user_id": user["id"]})
+    except Exception as exc:
+        raise _planner_storage_error(exc) from exc
+    return {"deleted": True, "id": session_id}
+
+
+@api_router.post("/planner/sessions/{session_id}/complete")
+async def complete_planner_session(session_id: str, request: Request):
+    user = await get_current_user(request)
+    existing = await _planner_find_session(user["id"], session_id)
+    if not existing:
+        raise HTTPException(status_code=404, detail="Study session not found")
+    if str(existing.get("status")) == "completed":
+        return _planner_public_session(existing)
+    now = planner.iso_utc(planner.utc_now())
+    try:
+        await db.study_plan_sessions.update_one(
+            {"id": session_id, "user_id": user["id"]},
+            {"$set": {"status": "completed", "completed_at": now, "updated_at": now}},
+        )
+    except Exception as exc:
+        raise _planner_storage_error(exc) from exc
+    updated = dict(existing)
+    updated.update({"status": "completed", "completed_at": now, "updated_at": now})
+    return _planner_public_session(updated)
+
+
+@api_router.post("/planner/reschedule/preview")
+async def preview_planner_reschedule(req: ReschedulePreviewRequest, request: Request):
+    """Return proposed new times. Nothing is written until `apply`."""
+    user = await get_current_user(request)
+    plan = await _planner_latest_plan(user["id"])
+    plan_data = (plan or {}).get("plan_data") if isinstance((plan or {}).get("plan_data"), dict) else {}
+
+    try:
+        from_date = planner.parse_date(req.from_date, "from_date") if req.from_date else planner.utc_now().date()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    daily_minutes = int(req.daily_minutes or plan_data.get("daily_study_time") or planner.DEFAULT_DAILY_MINUTES)
+    daily_minutes = max(planner.MIN_DAILY_MINUTES, min(planner.MAX_DAILY_MINUTES, daily_minutes))
+
+    sessions = await _planner_sessions_for(user["id"])
+    unfinished = [
+        row for row in sessions
+        if str(row.get("status") or "planned").lower() in {"planned", "missed", "rescheduled"}
+    ]
+    changes = planner.reschedule_plan(
+        unfinished,
+        from_date=from_date,
+        daily_minutes=daily_minutes,
+        now=planner.utc_now(),
+    )
+
+    warnings = []
+    exam_dates = plan_data.get("exam_dates") if isinstance(plan_data.get("exam_dates"), list) else []
+    if exam_dates and changes:
+        try:
+            earliest = planner.parse_date(exam_dates[0].get("date"))
+            last_end = max(planner.parse_datetime(change["end_at"]) for change in changes)
+            if last_end.date() > earliest:
+                warnings.append(
+                    "Some sessions now fall after your first exam date. Check the plan before applying."
+                )
+        except (ValueError, TypeError, AttributeError):
+            pass
+
+    return {
+        "from_date": from_date.isoformat(),
+        "daily_minutes": daily_minutes,
+        "changes": changes,
+        "unchanged": max(0, len(unfinished) - len(changes)),
+        "warnings": warnings,
+    }
+
+
+@api_router.post("/planner/reschedule/apply")
+async def apply_planner_reschedule(req: RescheduleApplyRequest, request: Request):
+    user = await get_current_user(request)
+    if not req.changes:
+        return {"applied": 0, "sessions": []}
+    if len(req.changes) > 200:
+        raise HTTPException(status_code=400, detail="Too many changes in one request (maximum 200).")
+
+    sessions = await _planner_sessions_for(user["id"])
+    by_id = {str(row.get("id")): row for row in sessions}
+    change_ids = {str(change.id) for change in req.changes}
+    now = planner.iso_utc(planner.utc_now())
+    prepared = []
+    accepted_windows = []
+
+    for change in req.changes:
+        row = by_id.get(str(change.id))
+        if not row:
+            raise HTTPException(status_code=404, detail="A study session in this plan no longer exists.")
+        if str(row.get("status")) in {"completed", "cancelled"}:
+            raise HTTPException(
+                status_code=409,
+                detail="Completed sessions are preserved and cannot be rescheduled.",
+            )
+        if change.expected_updated_at and str(row.get("updated_at") or "") != str(change.expected_updated_at):
+            raise HTTPException(
+                status_code=409,
+                detail="A session changed in another tab. Preview the changes again.",
+            )
+
+        try:
+            start = planner.parse_datetime(change.start_at, "start_at")
+            duration = int(row.get("duration_minutes") or 30)
+            end = planner.parse_datetime(change.end_at, "end_at") if change.end_at else start + timedelta(minutes=duration)
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if end <= start:
+            raise HTTPException(status_code=400, detail="end_at must be after start_at.")
+        if (end - start).total_seconds() / 60 > planner.MAX_SESSION_MINUTES:
+            raise HTTPException(status_code=400, detail="A study session is too long.")
+
+        for other_start, other_end in accepted_windows:
+            if planner.overlaps(start, end, other_start, other_end):
+                raise HTTPException(status_code=409, detail="Two rescheduled sessions overlap.")
+        conflict = await _planner_find_conflict(
+            user["id"], start, end, exclude_ids=change_ids
+        )
+        if conflict:
+            raise HTTPException(status_code=409, detail="A rescheduled session overlaps an existing session.")
+
+        accepted_windows.append((start, end))
+        prepared.append({
+            "row": row,
+            "start_at": planner.iso_utc(start),
+            "end_at": planner.iso_utc(end),
+            "duration_minutes": int((end - start).total_seconds() / 60),
+        })
+
+    updated_rows = []
+    for item in prepared:
+        row = item["row"]
+        updated = dict(row)
+        updated.update({
+            "start_at": item["start_at"],
+            "end_at": item["end_at"],
+            "duration_minutes": item["duration_minutes"],
+            "status": "rescheduled",
+            "source": "reschedule",
+            "updated_at": now,
+        })
+        try:
+            await db.study_plan_sessions.update_one(
+                {"id": row.get("id"), "user_id": user["id"]},
+                {"$set": {
+                    "start_at": updated["start_at"],
+                    "end_at": updated["end_at"],
+                    "duration_minutes": updated["duration_minutes"],
+                    "status": updated["status"],
+                    "source": updated["source"],
+                    "updated_at": updated["updated_at"],
+                }},
+            )
+        except Exception as exc:
+            raise _planner_storage_error(exc) from exc
+        updated_rows.append(_planner_public_session(updated))
+
+    return {"applied": len(updated_rows), "sessions": updated_rows}
+
+
+# Concept maps
+#
+# Generation is one AI call per map and one per section regeneration. Every
+# response is normalised by concept_maps.py before it is stored, so the database
+# and the renderer never see dangling edges, duplicate nodes or generic edges.
+CONCEPT_MAP_TEXT_LIMIT = 6000
+
+
+def _concept_map_missing_storage(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return (
+        "pgrst205" in text
+        or "could not find the table" in text
+        or "undefined table" in text
+        or ("concept_maps" in text and ("does not exist" in text or "relation" in text))
+    )
+
+
+def _concept_map_storage_error(exc: Exception) -> HTTPException:
+    if _concept_map_missing_storage(exc):
+        return HTTPException(
+            status_code=503,
+            detail=(
+                "Concept maps are not available yet. Apply migration "
+                "20261213_007_concept_maps.sql and try again."
+            ),
+        )
+    return HTTPException(status_code=503, detail="Concept maps are temporarily unavailable.")
+
+
+def _concept_map_document_title(doc: Optional[Dict[str, Any]]) -> str:
+    return str((doc or {}).get("original_filename") or (doc or {}).get("name") or "Untitled document")[:140]
+
+
+def _concept_map_system_prompt() -> str:
+    return (
+        "You build concept maps for a student from one document only. Use the document's own "
+        "terms and claims. Return JSON only, with no markdown fences and no commentary."
+    )
+
+
+def _concept_map_rules() -> str:
+    return (
+        "Rules:\n"
+        "- Use only this document as the source. Never add outside facts.\n"
+        "- Group the material into 1-4 sections. Each section needs 3-12 nodes.\n"
+        "- Each node needs a short label (max 90 characters) and one sentence of description.\n"
+        "- When a node is stated in the document, set source to \"document\" and copy a short "
+        "exact excerpt into evidence. When you add an explanation that is not stated, set "
+        "source to \"ai\" and leave evidence empty.\n"
+        "- kind must be one of: concept, definition, example, formula, process, fact.\n"
+        "- Edges must use a specific relation such as \"causes\", \"requires\", \"produces\", "
+        "\"is a type of\", \"contrasts with\", \"is measured by\" or \"is part of\". "
+        "Never use \"related to\" or a generic link.\n"
+        "- No self links, no duplicate nodes, no dangling edge end points.\n"
+        "- Use the exact node ids given in edges.\n\n"
+        "Return ONLY this shape:\n"
+        "{\"title\": \"...\", \"central\": \"...\", \"sections\": [{\"title\": \"...\", "
+        "\"summary\": \"...\", \"nodes\": [{\"id\": \"n1\", \"label\": \"...\", "
+        "\"description\": \"...\", \"kind\": \"concept\", \"source\": \"document\", "
+        "\"evidence\": \"exact excerpt\"}], \"edges\": [{\"from\": \"n1\", \"to\": \"n2\", "
+        "\"relation\": \"requires\", \"source\": \"document\", \"evidence\": \"...\"}]}]}"
+    )
+
+
+def _concept_map_prompt(document_title: str, text: str, topic: str) -> str:
+    focus = f"\nFocus the map on this topic: {topic}." if topic else ""
+    return (
+        f"Document: {document_title}" + focus + "\n\n"
+        + _concept_map_rules()
+        + "\n\nDocument text:\n"
+        + text[:CONCEPT_MAP_TEXT_LIMIT]
+    )
+
+
+def _concept_map_section_prompt(
+    document_title: str,
+    text: str,
+    section_title: str,
+    existing_labels: List[str],
+) -> str:
+    known = ", ".join(existing_labels[:40]) or "none"
+    return (
+        f"Document: {document_title}\n"
+        f"Rewrite one section of a concept map. Section title: {section_title}.\n"
+        f"Nodes already used in other sections: {known}. Do not repeat them unless the "
+        "relationship needs one of them.\n\n"
+        + _concept_map_rules()
+        + "\n\nReturn ONE section object, not a whole map.\n\nDocument text:\n"
+        + text[:CONCEPT_MAP_TEXT_LIMIT]
+    )
+
+
+CONCEPT_MAP_DOCUMENT_STATUSES = ("linked", "deleted", "detached", "missing")
+
+
+def _concept_map_evidence_status(document_status: str) -> bool:
+    return document_status == "linked"
+
+
+def _concept_map_annotate_evidence(map_data: Dict[str, Any], verified: bool) -> Dict[str, Any]:
+    """Return a response copy with evidence verification flags.
+
+    Stored maps are never changed. Old quotations are kept so the student can
+    still read them, but they are marked unverified when their source document
+    is deleted, detached or missing.
+    """
+    annotated = dict(map_data)
+    sections = []
+    for section in map_data.get("sections") or []:
+        if not isinstance(section, dict):
+            continue
+        item = dict(section)
+        nodes = []
+        for node in section.get("nodes") or []:
+            if not isinstance(node, dict):
+                continue
+            node_copy = dict(node)
+            node_copy["evidence_verified"] = bool(
+                verified and node_copy.get("source") == "document" and node_copy.get("evidence")
+            )
+            nodes.append(node_copy)
+        edges = []
+        for edge in section.get("edges") or []:
+            if not isinstance(edge, dict):
+                continue
+            edge_copy = dict(edge)
+            edge_copy["evidence_verified"] = bool(
+                verified and edge_copy.get("source") == "document" and edge_copy.get("evidence")
+            )
+            edges.append(edge_copy)
+        item["nodes"] = nodes
+        item["edges"] = edges
+        sections.append(item)
+    annotated["sections"] = sections
+    return annotated
+
+
+def _concept_map_public(
+    row: Dict[str, Any],
+    document_status: str = "linked",
+) -> Dict[str, Any]:
+    item = normalize_supabase_id(dict(row)) or dict(row)
+    item.pop("_id", None)
+    item.pop("user_id", None)
+    raw_map_data = item.get("map_data") if isinstance(item.get("map_data"), dict) else {}
+    verified = _concept_map_evidence_status(document_status)
+    map_data = _concept_map_annotate_evidence(raw_map_data, verified)
+    stats = concept_maps.map_stats(raw_map_data)
+    if not verified:
+        stats["unverified_quotes"] = stats.get("document_nodes", 0)
+        stats["document_nodes"] = 0
+    else:
+        stats["unverified_quotes"] = 0
+    item["map_data"] = map_data
+    item["stats"] = stats
+    item["document_status"] = document_status
+    item["evidence_verified"] = verified
+    return item
+
+
+def _concept_map_summary(row: Dict[str, Any], document_status: str = "linked") -> Dict[str, Any]:
+    item = _concept_map_public(row, document_status=document_status)
+    map_data = item.pop("map_data", {}) or {}
+    item["central"] = map_data.get("central")
+    item["section_titles"] = [
+        section.get("title") for section in map_data.get("sections") or []
+    ]
+    return item
+
+
+async def _concept_map_document(user_id: str, document_id: str) -> Dict[str, Any]:
+    doc = await db.documents.find_one({"_id": document_id, "user_id": user_id, "is_deleted": False})
+    if not doc:
+        doc = await db.documents.find_one({"id": document_id, "user_id": user_id, "is_deleted": False})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    return normalize_supabase_id(dict(doc)) or dict(doc)
+
+
+async def _concept_map_document_state(user_id: str, document_id: Optional[str]):
+    """Return (status, document) for the map's source document.
+
+    The lookup includes the owner filter, so another user's document is treated
+    as missing and cannot reveal its existence.
+    """
+    key = str(document_id or "")
+    if not key:
+        return "detached", None
+    doc = await db.documents.find_one({"_id": key, "user_id": user_id})
+    if not doc:
+        doc = await db.documents.find_one({"id": key, "user_id": user_id})
+    if not doc:
+        return "missing", None
+    doc = normalize_supabase_id(dict(doc)) or dict(doc)
+    if doc.get("is_deleted"):
+        return "deleted", doc
+    return "linked", doc
+
+
+@api_router.post("/ai/concept-map")
+async def generate_concept_map(req: ConceptMapRequest, request: Request):
+    user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
+    doc = await _concept_map_document(user["id"], req.document_id)
+    text = str(doc.get("extracted_text") or "")
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="This document has no text to map.")
+
+    topic = str(req.topic or "").strip()[:120]
+    document_title = _concept_map_document_title(doc)
+
+    # Evidence is verified here against the document's real text. The model's
+    # own source label never decides whether a quotation is document evidence.
+    def validate(payload: Any) -> None:
+        concept_maps.normalize_concept_map(payload, title_hint=document_title, source_text=text)
+
+    raw_map = await llm_generate_json(
+        system=_concept_map_system_prompt(),
+        prompt=_concept_map_prompt(document_title, text, topic),
+        validator=validate,
+    )
+    try:
+        normalized = concept_maps.normalize_concept_map(raw_map, title_hint=document_title, source_text=text)
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    now = planner.iso_utc(planner.utc_now())
+    map_doc = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "document_id": doc.get("id"),
+        "title": normalized["title"],
+        "topic": topic or None,
+        "version": 1,
+        "status": "ready",
+        "map_data": {
+            **normalized,
+            "document_title": document_title,
+            "topic": topic or None,
+            "generated_at": now,
+        },
+        "created_at": now,
+        "updated_at": now,
+    }
+    try:
+        await db.concept_maps.insert_one(map_doc)
+    except Exception as exc:
+        raise _concept_map_storage_error(exc) from exc
+
+    public = _concept_map_public(map_doc, document_status="linked")
+    public["warnings"] = normalized.get("warnings") or []
+    return public
+
+
+@api_router.get("/concept-maps")
+async def list_concept_maps(request: Request):
+    user = await get_current_user(request)
+    try:
+        rows = await db.concept_maps.find({"user_id": user["id"]}).sort([("created_at", -1)]).to_list(200)
+    except Exception as exc:
+        raise _concept_map_storage_error(exc) from exc
+    summaries = []
+    for row in rows:
+        status, _document = await _concept_map_document_state(user["id"], row.get("document_id"))
+        summaries.append(_concept_map_summary(row, document_status=status))
+    return {"concept_maps": summaries}
+
+
+@api_router.get("/concept-maps/{map_id}")
+async def get_concept_map(map_id: str, request: Request):
+    user = await get_current_user(request)
+    try:
+        row = await db.concept_maps.find_one({"id": map_id, "user_id": user["id"]})
+    except Exception as exc:
+        raise _concept_map_storage_error(exc) from exc
+    if not row:
+        raise HTTPException(status_code=404, detail="Concept map not found")
+    status, _document = await _concept_map_document_state(user["id"], row.get("document_id"))
+    return _concept_map_public(row, document_status=status)
+
+
+@api_router.delete("/concept-maps/{map_id}")
+async def delete_concept_map(map_id: str, request: Request):
+    user = await get_current_user(request)
+    try:
+        existing = await db.concept_maps.find_one({"id": map_id, "user_id": user["id"]})
+        if not existing:
+            raise HTTPException(status_code=404, detail="Concept map not found")
+        await db.concept_maps.delete_one({"id": map_id, "user_id": user["id"]})
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _concept_map_storage_error(exc) from exc
+    return {"deleted": True, "id": map_id}
+
+
+@api_router.post("/concept-maps/{map_id}/sections/{section_key}/regenerate")
+async def regenerate_concept_map_section(map_id: str, section_key: str, request: Request):
+    """Regenerate one section and keep every other section unchanged."""
+    user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
+    try:
+        row = await db.concept_maps.find_one({"id": map_id, "user_id": user["id"]})
+    except Exception as exc:
+        raise _concept_map_storage_error(exc) from exc
+    if not row:
+        raise HTTPException(status_code=404, detail="Concept map not found")
+
+    map_data = row.get("map_data") if isinstance(row.get("map_data"), dict) else {}
+    sections = map_data.get("sections") if isinstance(map_data.get("sections"), list) else []
+    section = next((item for item in sections if item.get("key") == section_key), None)
+    if not section:
+        raise HTTPException(status_code=404, detail="Concept-map section not found")
+
+    document_id = str(row.get("document_id") or "")
+    source_status, doc = await _concept_map_document_state(user["id"], document_id)
+    if source_status == "detached":
+        raise HTTPException(
+            status_code=400,
+            detail="This concept map has no source document to check evidence against.",
+        )
+    if source_status == "deleted":
+        raise HTTPException(
+            status_code=404,
+            detail="The source document is deleted. Restore it before regenerating this map.",
+        )
+    if source_status == "missing" or not doc:
+        raise HTTPException(status_code=404, detail="Document not found")
+    # Ownership and deletion are enforced by _concept_map_document_state.
+    # Evidence in the regenerated section is checked against this document only.
+    text = str(doc.get("extracted_text") or "")
+    document_title = _concept_map_document_title(doc)
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="This document has no text to map.")
+
+    other_labels = [
+        node.get("label")
+        for item in sections
+        if item.get("key") != section_key
+        for node in item.get("nodes") or []
+        if node.get("label")
+    ]
+
+    def validate(payload: Any) -> None:
+        concept_maps.normalize_section(
+            payload,
+            fallback_title=section.get("title") or "Section",
+            source_text=text,
+        )
+
+    raw_section = await llm_generate_json(
+        system=_concept_map_system_prompt(),
+        prompt=_concept_map_section_prompt(
+            document_title, text, str(section.get("title") or "Section"), other_labels
+        ),
+        validator=validate,
+    )
+    try:
+        updated_map = concept_maps.replace_section(
+            map_data, section_key, raw_section, source_text=text
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    now = planner.iso_utc(planner.utc_now())
+    # Optimistic concurrency: commit only if the stored version is still the one
+    # this request read before calling the model.
+    old_version = int(row.get("version") or 1)
+    next_version = old_version + 1
+    try:
+        result = await db.concept_maps.update_one(
+            {"id": map_id, "user_id": user["id"], "version": old_version},
+            {"$set": {
+                "map_data": updated_map,
+                "version": next_version,
+                "updated_at": now,
+            }},
+        )
+    except Exception as exc:
+        raise _concept_map_storage_error(exc) from exc
+    if not result or int(getattr(result, "modified_count", 0) or 0) == 0:
+        raise HTTPException(
+            status_code=409,
+            detail="This concept map changed in another request. Reload it and try again.",
+        )
+
+    updated = {**dict(row), "map_data": updated_map, "version": next_version, "updated_at": now}
+    return {
+        "map": _concept_map_public(updated, document_status="linked"),
+        "section": next(
+            item for item in updated_map.get("sections") or [] if item.get("key") == section_key
+        ),
+    }
+
 
 def _user_timezone(user: Optional[Dict[str, Any]] = None, fallback_name: Optional[str] = None, timezone_name: Optional[str] = None) -> ZoneInfo:
     preferred = timezone_name or (user or {}).get("timezone") or fallback_name or "UTC"
@@ -4493,6 +8204,26 @@ def _date_for_study_session(session: Dict[str, Any], timezone_name: Optional[str
     return None
 
 
+def _study_session_duration_minutes(session: Dict[str, Any]) -> int:
+    """Return a study session's minutes, deriving them from its timestamps when absent."""
+    if not isinstance(session, dict):
+        return 0
+    raw_duration = session.get("duration_minutes")
+    if raw_duration is None:
+        started_at = session.get("started_at") or session.get("startedAt")
+        ended_at = session.get("ended_at") or session.get("endedAt")
+        if not (started_at and ended_at):
+            return 0
+        try:
+            raw_duration = int((_parse_iso_datetime(ended_at) - _parse_iso_datetime(started_at)).total_seconds() / 60)
+        except ValueError:
+            return 0
+    try:
+        return int(raw_duration or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def calculate_streak_summary(sessions: List[Dict[str, Any]], timezone_name: Optional[str] = None, today_override: Optional[str] = None) -> Dict[str, Any]:
     if not sessions:
         return {
@@ -4514,21 +8245,7 @@ def calculate_streak_summary(sessions: List[Dict[str, Any]], timezone_name: Opti
     for session in sessions:
         if not isinstance(session, dict):
             continue
-        session_duration = session.get("duration_minutes")
-        if session_duration is None:
-            started_at = session.get("started_at") or session.get("startedAt")
-            ended_at = session.get("ended_at") or session.get("endedAt")
-            if started_at and ended_at:
-                try:
-                    session_duration = int((_parse_iso_datetime(ended_at) - _parse_iso_datetime(started_at)).total_seconds() / 60)
-                except ValueError:
-                    session_duration = 0
-        if session_duration is None:
-            session_duration = 0
-        try:
-            session_duration = int(session_duration)
-        except (TypeError, ValueError):
-            session_duration = 0
+        session_duration = _study_session_duration_minutes(session)
 
         day_key = _date_for_study_session(session, timezone_name=timezone_name)
         if not day_key:
@@ -4624,19 +8341,7 @@ def build_daily_goal_progress(daily_goal_minutes: int, sessions: List[Dict[str, 
         date_local = session.get("date_local") or _date_for_study_session(session)
         if date_local != today_value:
             continue
-        duration = session.get("duration_minutes")
-        if duration is None:
-            started_at = session.get("started_at") or session.get("startedAt")
-            ended_at = session.get("ended_at") or session.get("endedAt")
-            if started_at and ended_at:
-                try:
-                    duration = int((_parse_iso_datetime(ended_at) - _parse_iso_datetime(started_at)).total_seconds() / 60)
-                except ValueError:
-                    duration = 0
-        try:
-            today_minutes += int(duration or 0)
-        except (TypeError, ValueError):
-            continue
+        today_minutes += _study_session_duration_minutes(session)
 
     minutes_remaining = max(0, goal - today_minutes)
     progress_percent = 100 if goal <= 0 else min(100, round((today_minutes / goal) * 100))
@@ -4647,6 +8352,57 @@ def build_daily_goal_progress(daily_goal_minutes: int, sessions: List[Dict[str, 
         "progress_percent": progress_percent,
         "goal_reached": today_minutes >= goal,
         "day": today_value,
+    }
+
+
+def build_weekly_activity_summary(sessions: List[Dict[str, Any]], timezone_name: Optional[str] = None, today_iso: Optional[str] = None, daily_goal_minutes: int = 60) -> Dict[str, Any]:
+    """Aggregate the last seven days (including today) into a weekly study summary.
+
+    Only sessions inside the window are counted, so the numbers stay stable when the
+    same rows are re-read after a refresh or a new login.
+    """
+    tz = ZoneInfo(str(timezone_name)) if timezone_name else ZoneInfo("UTC")
+    reference_day = date.fromisoformat(today_iso) if today_iso else datetime.now(tz).date()
+    start_day = reference_day - timedelta(days=6)
+    window_start = start_day.isoformat()
+    window_end = reference_day.isoformat()
+
+    daily_minutes: Dict[str, int] = {}
+    for session in sessions or []:
+        if not isinstance(session, dict):
+            continue
+        day_key = _date_for_study_session(session, timezone_name=timezone_name)
+        if not day_key or day_key < window_start or day_key > window_end:
+            continue
+        daily_minutes[day_key] = daily_minutes.get(day_key, 0) + max(0, _study_session_duration_minutes(session))
+
+    goal = max(1, int(daily_goal_minutes or 60))
+    total_minutes = sum(daily_minutes.values())
+    active_days = sum(1 for minutes in daily_minutes.values() if minutes > 0)
+    goal_days_met = sum(1 for minutes in daily_minutes.values() if minutes >= goal)
+    weekly_goal_minutes = goal * 7
+
+    best_day = None
+    if total_minutes > 0:
+        best_day_key = max(daily_minutes, key=lambda day_key: (daily_minutes[day_key], day_key))
+        best_day = {
+            "date": best_day_key,
+            "day": date.fromisoformat(best_day_key).strftime("%a"),
+            "minutes": daily_minutes[best_day_key],
+        }
+
+    return {
+        "start_date": window_start,
+        "end_date": window_end,
+        "total_days": 7,
+        "total_minutes": total_minutes,
+        "active_days": active_days,
+        "average_minutes_per_active_day": round(total_minutes / active_days) if active_days else 0,
+        "daily_goal_minutes": goal,
+        "weekly_goal_minutes": weekly_goal_minutes,
+        "goal_days_met": goal_days_met,
+        "goal_percent": min(100, round((total_minutes / weekly_goal_minutes) * 100)) if weekly_goal_minutes else 0,
+        "best_day": best_day,
     }
 
 
@@ -4673,16 +8429,24 @@ async def _get_user_study_summary(user: Dict[str, Any]) -> Dict[str, Any]:
     tz_name = str((user or {}).get("timezone") or "UTC")
     streak_summary = calculate_streak_summary(sessions, timezone_name=tz_name, today_override=datetime.now(_user_timezone(user)).date().isoformat())
     daily_goal_minutes = int((user or {}).get("daily_study_goal") or 60)
+    today_local = datetime.now(_user_timezone(user)).date().isoformat()
     daily_goal = build_daily_goal_progress(
         daily_goal_minutes=daily_goal_minutes,
         sessions=sessions,
-        today_iso=datetime.now(_user_timezone(user)).date().isoformat(),
+        today_iso=today_local,
+    )
+    weekly_summary = build_weekly_activity_summary(
+        sessions=sessions,
+        timezone_name=tz_name,
+        today_iso=today_local,
+        daily_goal_minutes=daily_goal_minutes,
     )
     return {
         "current_streak": streak_summary["current_streak"],
         "longest_streak": streak_summary["longest_streak"],
         "total_active_days": streak_summary["total_active_days"],
         "weekly_activity": streak_summary["weekly_activity"],
+        "weekly_summary": weekly_summary,
         "calendar": streak_summary["calendar"],
         "recent_activity": streak_summary["recent_activity"],
         "daily_goal": daily_goal,
@@ -4700,16 +8464,23 @@ async def get_progress_stats(request: Request):
     flashcard_count = await db.flashcard_sets.count_documents({"user_id": user["id"]})
 
     summary = await _get_user_study_summary(user)
+    quiz_performance = await _get_user_quiz_performance(user["id"])
 
     return {
         "documents_uploaded": doc_count,
-        "quizzes_taken": quiz_count,
+        # A quiz only counts as taken once a result has been submitted.
+        "quizzes_taken": quiz_performance["attempts"],
+        "quizzes_generated": quiz_count,
+        "quizzes_completed": quiz_performance["attempts"],
+        "quiz_accuracy_percent": quiz_performance["accuracy_percent"],
+        "quiz_performance": quiz_performance,
         "flashcards_created": flashcard_count,
         "current_streak": summary["current_streak"],
         "longest_streak": summary["longest_streak"],
         "total_study_minutes": summary["total_minutes"],
         "total_active_days": summary["total_active_days"],
         "daily_goal": summary["daily_goal"],
+        "weekly_summary": summary["weekly_summary"],
     }
 
 
@@ -5478,12 +9249,1342 @@ async def get_dashboard(request: Request):
         "study_plan": study_plan.get("plan_data", {"weeks": []}) if study_plan else {"weeks": []}
     }
 
+# ---------------------------------------------------------------------------
+# Personalised revision system
+# ---------------------------------------------------------------------------
+# Weak topics come from real quiz results, matching documents come from the
+# user's own uploads, and revision sessions are stored per user. Nothing here
+# invents performance data: a topic is only recommended after the student has
+# actually answered questions on it.
+REVISION_SESSION_QUESTIONS = 5
+# An active session older than this is treated as abandoned and closed before a
+# new session starts. Completed sessions are never reused.
+REVISION_ACTIVE_SESSION_TTL_HOURS = 24
+REVISION_RECOMMENDATION_LIMIT = 5
+REVISION_DIFFICULTY_LEVELS = ["easy", "medium", "hard"]
+REVISION_DOCUMENT_CONTEXT_CHARS = 2600
+REVISION_MAX_ASKED_QUESTIONS = 24
+REVISION_MAX_SECTIONS = 3
+REVISION_SECTION_EXCERPT_CHARS = 320
+
+REVISION_STOPWORDS = {
+    "the", "and", "for", "with", "that", "this", "from", "into", "about", "which",
+    "when", "where", "what", "your", "you", "are", "was", "were", "will", "would",
+    "can", "could", "should", "have", "has", "had", "not", "but", "its", "their",
+    "them", "they", "there", "then", "than", "also", "using", "used", "use", "how",
+    "why", "who", "all", "any", "each", "more", "most", "some", "such", "only",
+    "other", "these", "those", "one", "two", "out", "per", "via", "over", "under",
+    "between", "within", "without", "been", "being", "does", "did", "doing", "may",
+    "might", "must", "very", "just", "like", "make", "made", "give", "best",
+}
+
+
+class RevisionSessionRequest(BaseModel):
+    topic: str
+    document_id: Optional[str] = None
+    difficulty: str = "medium"
+
+
+class RevisionAnswerRequest(BaseModel):
+    answer: str = ""
+
+
+def _revision_clean_topic(topic: Any) -> str:
+    return revision_topic_contract.clean_topic(topic)
+
+
+def revision_topic_key(topic: Any) -> str:
+    return revision_topic_contract.topic_identity(topic=topic)
+
+
+def revision_keywords(text: Any, limit: int = 24) -> List[str]:
+    """Lowercased search keywords from a topic/phrase, stopwords removed."""
+    tokens = re.findall(r"[a-z][a-z0-9'\-]{2,}", str(text or "").lower())
+    keywords: List[str] = []
+    for token in tokens:
+        if token in REVISION_STOPWORDS or token in keywords:
+            continue
+        keywords.append(token)
+        if len(keywords) >= limit:
+            break
+    return keywords
+
+
+def revision_next_difficulty(current: Any, is_correct: bool) -> str:
+    """Adapt the next question: step up after a correct answer, down after a miss."""
+    level = str(current or "medium").strip().lower()
+    if level not in REVISION_DIFFICULTY_LEVELS:
+        level = "medium"
+    index = REVISION_DIFFICULTY_LEVELS.index(level)
+    index = min(len(REVISION_DIFFICULTY_LEVELS) - 1, index + 1) if is_correct else max(0, index - 1)
+    return REVISION_DIFFICULTY_LEVELS[index]
+
+
+def _revision_document_text(document: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(document, dict):
+        return ""
+    return str(document.get("extracted_text") or "")
+
+
+def _revision_title(document: Optional[Dict[str, Any]]) -> str:
+    if not isinstance(document, dict):
+        return ""
+    return str(document.get("original_filename") or document.get("name") or "Untitled document")
+
+
+def _revision_clean_heading(line: Any) -> str:
+    heading = re.sub(r"^[#*\s]+", "", str(line or "")).strip(" *_#:")
+    return re.sub(r"\s+", " ", heading)
+
+
+def _revision_looks_like_heading(line: Any) -> bool:
+    """Short, unpunctuated lines are treated as section headings."""
+    heading = _revision_clean_heading(line)
+    if not heading or len(heading) > 80:
+        return False
+    if len(heading.split()) > 8:
+        return False
+    return not heading.endswith((".", "!", "?", ";", ":", ","))
+
+
+def extract_revision_sections(text: Any, keywords: List[str], limit: int = REVISION_MAX_SECTIONS) -> List[Dict[str, str]]:
+    """Pick the passages of a document that actually discuss the given keywords."""
+    source = str(text or "")
+    if not source.strip() or not keywords:
+        return []
+
+    lowered = source.lower()
+    lines = source.splitlines()
+    paragraphs: List[Dict[str, Any]] = []
+    buffer: List[str] = []
+    pending_heading = ""
+
+    def flush() -> None:
+        nonlocal pending_heading
+        if not buffer:
+            return
+        lines_in = list(buffer)
+        buffer.clear()
+
+        # A short standalone line is a heading for the block that follows it.
+        if len(lines_in) == 1 and _revision_looks_like_heading(lines_in[0]):
+            pending_heading = _revision_clean_heading(lines_in[0])
+            return
+
+        heading = ""
+        if len(lines_in) > 1 and _revision_looks_like_heading(lines_in[0]):
+            heading = _revision_clean_heading(lines_in[0])
+            lines_in = lines_in[1:]
+
+        body = re.sub(r"\s+", " ", " ".join(lines_in)).strip()
+        if body:
+            paragraphs.append({"body": body, "heading": heading or pending_heading})
+            pending_heading = ""
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            flush()
+            continue
+        buffer.append(stripped)
+    flush()
+
+    scored: List[Dict[str, Any]] = []
+    for paragraph in paragraphs:
+        body = paragraph["body"]
+        body_lower = body.lower()
+        # Occurrence counts, so the passage that actually discusses the topic wins.
+        hits = sum(body_lower.count(keyword) for keyword in keywords)
+        if not hits:
+            continue
+        scored.append({
+            "heading": paragraph["heading"],
+            "excerpt": body[:REVISION_SECTION_EXCERPT_CHARS].strip(),
+            "hits": hits,
+        })
+
+    scored.sort(key=lambda row: (-row["hits"], -len(row["excerpt"])))
+    sections: List[Dict[str, str]] = []
+    seen_excerpts = set()
+    for row in scored:
+        excerpt_key = row["excerpt"].lower()[:120]
+        if excerpt_key in seen_excerpts:
+            continue
+        seen_excerpts.add(excerpt_key)
+        sections.append({
+            "heading": row["heading"] or f"Passage {len(sections) + 1}",
+            "excerpt": row["excerpt"],
+        })
+        if len(sections) >= limit:
+            break
+    return sections
+
+
+def revision_document_score(topic: str, missed_questions: List[str], document: Dict[str, Any]) -> int:
+    """How strongly a document covers a topic (topic phrase + keyword overlap)."""
+    text = _revision_document_text(document).lower()
+    if not text:
+        return 0
+    title = _revision_title(document).lower()
+    topic_text = revision_topic_key(topic)
+    keywords = revision_keywords(f"{topic} {' '.join(missed_questions or [])}")
+    score = 0
+    if topic_text and topic_text in title:
+        score += 8
+    if topic_text and topic_text in text:
+        score += 6 * min(3, text.count(topic_text))
+    for keyword in keywords:
+        occurrences = text.count(keyword)
+        if not occurrences:
+            continue
+        score += 2 + min(3, occurrences)
+        if keyword in title:
+            score += 2
+    return score
+
+
+def build_extractive_revision_brief(topic: str, text: Any, document_title: str = "") -> Dict[str, Any]:
+    """Grounded fallback brief built only from the student's own material."""
+    sections = extract_revision_sections(text, revision_keywords(topic))
+    if not sections:
+        return {
+            "explanation": (
+                f"Your uploaded material does not contain a clear passage on {topic}, "
+                "so this session can only practise what you have already studied."
+            ),
+            "key_concepts": [],
+            "key_points": [],
+            "source": "document",
+        }
+
+    first = sections[0]["excerpt"]
+    explanation = f"{first}"
+    if len(explanation) > 700:
+        explanation = explanation[:700].rsplit(" ", 1)[0] + "..."
+    if document_title and len(sections) > 1:
+        explanation = f"{explanation}\n\nAlso referenced in: {sections[1]['excerpt'][:220]}"
+
+    key_points = [section["excerpt"] for section in sections[:3]]
+    return {
+        "explanation": explanation,
+        "key_concepts": [],
+        "key_points": key_points,
+        "source": "document",
+    }
+
+
+def _revision_clean_brief(payload: Any, topic: str, text: Any, document_title: str) -> Dict[str, Any]:
+    """Accept a model brief only when it is structurally usable and grounded."""
+    if not isinstance(payload, dict):
+        return build_extractive_revision_brief(topic, text, document_title)
+
+    explanation = re.sub(r"\s+\n", "\n", str(payload.get("explanation") or "").strip())
+    if len(explanation) < 40:
+        return build_extractive_revision_brief(topic, text, document_title)
+
+    concepts: List[Dict[str, str]] = []
+    for item in payload.get("key_concepts") or []:
+        if isinstance(item, dict):
+            term = _revision_clean_topic(item.get("term") or item.get("name"))
+            definition = re.sub(r"\s+", " ", str(item.get("definition") or item.get("meaning") or "")).strip()
+            if term and definition:
+                concepts.append({"term": term[:80], "definition": definition[:400]})
+        elif isinstance(item, str) and item.strip():
+            concepts.append({"term": _revision_clean_topic(topic), "definition": item.strip()[:400]})
+
+    key_points = [
+        re.sub(r"\s+", " ", str(point)).strip()[:400]
+        for point in (payload.get("key_points") or [])
+        if str(point or "").strip()
+    ]
+
+    return {
+        "explanation": explanation[:2400],
+        "key_concepts": concepts[:6],
+        "key_points": key_points[:6],
+        "source": "ai",
+    }
+
+
+async def generate_revision_brief(topic: str, document: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """AI explanation of a weak topic, grounded in the uploaded document."""
+    text = _revision_document_text(document)[:REVISION_DOCUMENT_CONTEXT_CHARS]
+    title = _revision_title(document)
+    if not text.strip():
+        return build_extractive_revision_brief(topic, "", title)
+
+    prompt = f"""Explain the topic "{topic}" for a student who just answered questions on it incorrectly.
+
+Rules:
+- Use ONLY the study material below. Do not add outside facts, dates, names or examples.
+- If the material does not cover part of the topic, say "Not covered in your material." instead of guessing.
+- Write in plain English, short sentences, for a student revising.
+- "key_concepts" holds 2-5 terms with a one-sentence definition each, using the material's wording.
+- "key_points" holds 2-5 short bullets a student should remember.
+- Return valid JSON only, no markdown fences, no commentary.
+
+Material from "{title}":
+{text}
+
+Return ONLY valid JSON in this shape:
+{{
+  "explanation": "...",
+  "key_concepts": [{{"term": "...", "definition": "..."}}],
+  "key_points": ["...", "..."]
+}}"""
+
+    try:
+        raw = await llm_generate(
+            system=(
+                "You are a patient revision tutor. You only explain what the provided study "
+                "material supports, and you admit when something is not covered. Return JSON only."
+            ),
+            prompt=prompt,
+        )
+        payload = json.loads(strip_markdown_fences(raw))
+    except Exception as exc:
+        logger.warning("AI revision brief unavailable (%s); using document excerpts.", type(exc).__name__)
+        return build_extractive_revision_brief(topic, text, title)
+
+    return _revision_clean_brief(payload, topic, text, title)
+
+
+def _revision_question_fingerprint(question: Any) -> str:
+    if not isinstance(question, dict):
+        return ""
+    return re.sub(r"[^a-z0-9 ]+", "", str(question.get("question") or "").lower()).strip()
+
+
+async def generate_revision_question(
+    topic: str,
+    document: Optional[Dict[str, Any]],
+    difficulty: str,
+    asked: Optional[List[Dict[str, Any]]] = None,
+    focus_misses: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """One grounded practice question, avoiding anything already asked this session."""
+    text = _revision_document_text(document)[:REVISION_DOCUMENT_CONTEXT_CHARS]
+    title = _revision_title(document)
+    asked_rows = [row for row in (asked or []) if isinstance(row, dict)]
+    asked_texts = [str(row.get("question") or "").strip() for row in asked_rows][-10:]
+    missed_texts = [str(item) for item in (focus_misses or []) if str(item).strip()][:3]
+    level = difficulty if difficulty in REVISION_DIFFICULTY_LEVELS else "medium"
+
+    avoid_block = "\n".join(f"- {item}" for item in asked_texts) or "- (none yet)"
+    miss_block = "\n".join(f"- {item}" for item in missed_texts) or "- (none yet)"
+
+    if text.strip():
+        material_heading = f'Material from "{title}"'
+        material = text
+    elif missed_texts:
+        # No matching document: stay grounded in the student's own quiz questions instead.
+        material_heading = "Questions the student answered incorrectly on this topic"
+        material = "\n".join(f"- {item}" for item in missed_texts)
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "This topic has no readable source material yet. Upload or open a document "
+                "that covers it before starting a practice session."
+            ),
+        )
+
+    prompt = f"""Write ONE practice question about "{topic}" from the material below.
+
+Rules:
+- Use only the material. The answer must be verifiable from the text.
+- Difficulty: {level} (easy = recall, medium = understanding, hard = application).
+- Ask about a different idea from the questions already asked and from the questions the student missed.
+- Exactly one defensible answer; no "all of the above" and no ambiguous wording.
+- Include a short "topic" label and a one-sentence "explanation" quoting or paraphrasing the evidence.
+- Return valid JSON only, no markdown fences.
+
+{material_heading}:
+{material}
+
+Already asked this session (do not repeat):
+{avoid_block}
+
+The student got these wrong (test the same idea from a different angle):
+{miss_block}
+
+Return ONLY valid JSON in this shape (use one question type):
+{{
+  "type": "multiple_choice",
+  "topic": "{topic}",
+  "question": "...",
+  "options": ["...", "...", "...", "..."],
+  "correct_answer": "A",
+  "explanation": "..."
+}}
+For "true_false" use correct_answer "true"/"false" and no options. For "short_answer" put the expected answer in "answer"."""
+
+    try:
+        raw = await llm_generate(
+            system=(
+                "You are a revision quiz writer. You only ask questions the provided material can "
+                "answer. Return valid JSON only, with no commentary."
+            ),
+            prompt=prompt,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Revision question generation failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="The AI model is unavailable right now. Please try again.",
+        ) from exc
+
+    try:
+        payload = json.loads(strip_markdown_fences(raw))
+        if isinstance(payload, dict) and isinstance(payload.get("questions"), list) and payload["questions"]:
+            payload = payload["questions"][0]
+        question = validate_quiz_payload({"questions": [payload]})["questions"][0]
+    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"The AI could not produce a usable practice question ({exc}).",
+        ) from exc
+
+    question["topic"] = _revision_clean_topic(question.get("topic") or topic) or _revision_clean_topic(topic)
+    question["difficulty"] = level
+    question["id"] = str(uuid.uuid4())
+
+    asked_fingerprints = {_revision_question_fingerprint(row) for row in asked_rows}
+    if _revision_question_fingerprint(question) in asked_fingerprints:
+        raise HTTPException(
+            status_code=502,
+            detail="The AI repeated a question you already answered. Please try again.",
+        )
+    return question
+
+
+def _revision_answer_display(question: Any) -> str:
+    """Show the answer a student can read: option text for choices, not just "A"."""
+    if not isinstance(question, dict):
+        return ""
+    if question.get("type") == "multiple_choice":
+        label = str(question.get("correct_answer") or "").strip().upper()
+        options = question.get("options") or []
+        index = "ABCD".find(label[:1]) if label else -1
+        if 0 <= index < len(options):
+            return str(options[index])
+    return _quiz_canonical_answer(question)
+
+
+def _public_revision_question(question: Any) -> Optional[Dict[str, Any]]:
+    """Strip the answer key so the current question cannot be graded client-side."""
+    if not isinstance(question, dict):
+        return None
+    return {
+        "id": question.get("id"),
+        "type": question.get("type") or "multiple_choice",
+        "topic": question.get("topic") or "",
+        "question": question.get("question") or "",
+        "options": list(question.get("options") or []),
+        "difficulty": question.get("difficulty") or "medium",
+    }
+
+
+def build_revision_recommendations(
+    weak_topics: List[Dict[str, Any]],
+    quiz_results: List[Dict[str, Any]],
+    documents: List[Dict[str, Any]],
+    revision_sessions: Optional[List[Dict[str, Any]]] = None,
+    limit: int = REVISION_RECOMMENDATION_LIMIT,
+) -> List[Dict[str, Any]]:
+    """Data-driven revision plan: weakest measured topics first, with real sources."""
+    results = [row for row in (quiz_results or []) if isinstance(row, dict)]
+    docs = [row for row in (documents or []) if isinstance(row, dict)]
+    sessions = [row for row in (revision_sessions or []) if isinstance(row, dict)]
+
+    recommendations: List[Dict[str, Any]] = []
+    for topic_row in weak_topics or []:
+        if not isinstance(topic_row, dict):
+            continue
+        topic = _revision_clean_topic(topic_row.get("topic"))
+        if not topic:
+            continue
+        topic_key = revision_topic_key(topic)
+
+        missed: List[str] = []
+        attempt_ids: set = set()
+        last_seen = ""
+        for result in results:
+            for graded in result.get("questions") or []:
+                if not isinstance(graded, dict):
+                    continue
+                if revision_topic_key(graded.get("topic")) != topic_key:
+                    continue
+                attempt_ids.add(result.get("quiz_id") or result.get("id") or "")
+                last_seen = max(last_seen, str(result.get("created_at") or ""))
+                if graded.get("is_correct") is False:
+                    text = str(graded.get("question") or "").strip()
+                    if text and text not in missed:
+                        missed.append(text)
+
+        best_document = None
+        best_score = 0
+        for document in docs:
+            score = revision_document_score(topic, missed, document)
+            if score > best_score:
+                best_document, best_score = document, score
+
+        sections = extract_revision_sections(
+            _revision_document_text(best_document),
+            revision_keywords(f"{topic} {' '.join(missed[:3])}"),
+        ) if best_document else []
+
+        accuracy = int(topic_row.get("accuracy_percent") or 0)
+        questions = int(topic_row.get("questions") or 0)
+        correct = int(topic_row.get("correct") or 0)
+        attempts = len([value for value in attempt_ids if value]) or 1
+        completed = [
+            row for row in sessions
+            if revision_topic_key(row.get("topic")) == topic_key and row.get("status") == "completed"
+        ]
+
+        reason_parts = [
+            f"You answered {correct} of {questions} questions on {topic} correctly "
+            f"({accuracy}%) across {attempts} quiz {'attempt' if attempts == 1 else 'attempts'}"
+        ]
+        if last_seen:
+            reason_parts.append(f"most recently on {last_seen[:10]}")
+        reason = ", ".join(reason_parts) + "."
+        if best_document:
+            section_note = (
+                f" Your notes in {_revision_title(best_document)} cover it in "
+                f"{len(sections) or 'several'} place{'s' if len(sections) != 1 else ''}, "
+                "so revisiting that document is the fastest way back up."
+            )
+            reason += section_note
+        elif missed:
+            reason += (
+                " None of your uploaded documents clearly covers this topic, so the session "
+                "will build on the questions you got wrong."
+            )
+        else:
+            reason += (
+                " None of your uploaded documents covers this topic yet, so upload your notes "
+                "to get a grounded session."
+            )
+        if completed:
+            reason += f" You have already completed {len(completed)} revision session(s) on it."
+
+        priority = "high" if accuracy < 40 else "medium"
+        recommendations.append({
+            "id": f"revision-{uuid.uuid5(uuid.NAMESPACE_URL, topic_key)}",
+            "topic": topic,
+            "priority": priority,
+            "accuracy_percent": accuracy,
+            "questions_answered": questions,
+            "correct_answers": correct,
+            "attempts": attempts,
+            "last_practised_at": last_seen or None,
+            "reason": reason,
+            "missed_questions": missed[:3],
+            "document": (
+                {
+                    "id": best_document.get("id"),
+                    "title": _revision_title(best_document),
+                    "match_score": best_score,
+                }
+                if best_document else None
+            ),
+            "sections": sections,
+            "suggested_questions": REVISION_SESSION_QUESTIONS,
+            "revision_sessions_completed": len(completed),
+        })
+
+    recommendations.sort(key=lambda row: (row["accuracy_percent"], -row["questions_answered"]))
+    return recommendations[:limit]
+
+
+def build_revision_progress(
+    quiz_results: List[Dict[str, Any]],
+    study_sessions: Optional[List[Dict[str, Any]]] = None,
+    days: int = 14,
+    today: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """Daily accuracy and study minutes, plus the recent accuracy trend."""
+    today_date = (today or datetime.now(timezone.utc)).date()
+    attempts = [row for row in (quiz_results or []) if isinstance(row, dict)]
+    minutes_by_day: Dict[str, int] = {}
+    for session in study_sessions or []:
+        if not isinstance(session, dict):
+            continue
+        day = str(session.get("date_local") or session.get("started_at") or "")[:10]
+        if not day:
+            continue
+        minutes_by_day[day] = minutes_by_day.get(day, 0) + _study_session_duration_minutes(session)
+
+    buckets: Dict[str, Dict[str, int]] = {}
+    for attempt in attempts:
+        day = str(attempt.get("created_at") or "")[:10]
+        if not re.match(r"^\d{4}-\d{2}-\d{2}$", day):
+            continue
+        bucket = buckets.setdefault(day, {"attempts": 0, "questions": 0, "correct": 0})
+        bucket["attempts"] += 1
+        bucket["questions"] += int(attempt.get("total_questions") or 0)
+        bucket["correct"] += int(attempt.get("correct") or 0)
+
+    series: List[Dict[str, Any]] = []
+    for offset in range(days - 1, -1, -1):
+        day = (today_date - timedelta(days=offset)).isoformat()
+        bucket = buckets.get(day) or {"attempts": 0, "questions": 0, "correct": 0}
+        series.append({
+            "date": day,
+            "attempts": bucket["attempts"],
+            "questions": bucket["questions"],
+            "accuracy_percent": round((bucket["correct"] / bucket["questions"]) * 100) if bucket["questions"] else 0,
+            "study_minutes": minutes_by_day.get(day, 0),
+        })
+
+    ordered = sorted(attempts, key=lambda row: str(row.get("created_at") or ""))
+    trend = {"label": "not enough data", "delta": 0, "attempts": len(ordered)}
+    if len(ordered) >= 4:
+        half = len(ordered) // 2
+        first, second = ordered[:half], ordered[half:]
+
+        def accuracy(rows: List[Dict[str, Any]]) -> int:
+            total = sum(int(row.get("total_questions") or 0) for row in rows)
+            correct = sum(int(row.get("correct") or 0) for row in rows)
+            return round((correct / total) * 100) if total else 0
+
+        delta = accuracy(second) - accuracy(first)
+        trend = {
+            "label": "improving" if delta >= 5 else ("declining" if delta <= -5 else "steady"),
+            "delta": delta,
+            "attempts": len(ordered),
+        }
+
+    return {"series": series, "accuracy_trend": trend, "days": days}
+
+
+async def _get_user_revision_sessions(user_id: str, limit: int = 100) -> List[Dict[str, Any]]:
+    try:
+        rows = await db.revision_sessions.find({"user_id": user_id}).sort([("created_at", -1)]).to_list(limit)
+    except Exception:
+        # The revision_sessions table may not exist yet on an un-migrated database.
+        return []
+    normalized: List[Dict[str, Any]] = []
+    for row in rows:
+        if not row:
+            continue
+        item = normalize_supabase_id(row) or dict(row)
+        item.pop("_id", None)
+        normalized.append(item)
+    return normalized
+
+
+async def _get_user_revision_documents(user_id: str) -> List[Dict[str, Any]]:
+    try:
+        rows = await db.documents.find({"user_id": user_id, "is_deleted": False}).to_list(200)
+    except Exception:
+        return []
+    documents: List[Dict[str, Any]] = []
+    for row in rows:
+        if not row:
+            continue
+        item = normalize_supabase_id(row) or dict(row)
+        item.pop("_id", None)
+        documents.append(item)
+    return documents
+
+
+def public_revision_session(session: Dict[str, Any]) -> Dict[str, Any]:
+    """Session payload with the answer key only for questions already answered."""
+    asked = []
+    for row in session.get("asked") or []:
+        if not isinstance(row, dict):
+            continue
+        asked.append({
+            "id": row.get("id"),
+            "type": row.get("type"),
+            "topic": row.get("topic"),
+            "question": row.get("question"),
+            "options": list(row.get("options") or []),
+            "difficulty": row.get("difficulty"),
+            "given_answer": row.get("given_answer"),
+            "is_correct": bool(row.get("is_correct")),
+            "correct_answer": row.get("correct_answer"),
+            "explanation": row.get("explanation") or "",
+            "answered_at": row.get("answered_at"),
+        })
+
+    score = session.get("score") or {}
+    answered = int(score.get("answered") or 0)
+    correct = int(score.get("correct") or 0)
+    planned = int(session.get("question_count") or REVISION_SESSION_QUESTIONS)
+    status = session.get("status") or "active"
+
+    return {
+        "id": session.get("id"),
+        "topic": session.get("topic"),
+        "status": status,
+        "difficulty": session.get("difficulty") or "medium",
+        "document": (
+            {"id": session.get("document_id"), "title": session.get("document_title")}
+            if session.get("document_id") else None
+        ),
+        "brief": session.get("brief") or {},
+        "score": {"answered": answered, "correct": correct},
+        "accuracy_percent": round((correct / answered) * 100) if answered else 0,
+        "question_count": planned,
+        "asked": asked,
+        "current_question": _public_revision_question(session.get("current_question")) if status == "active" else None,
+        "ended_early": bool(session.get("ended_early")),
+        "last_adaptation": session.get("last_adaptation"),
+        "created_at": session.get("created_at"),
+        "updated_at": session.get("updated_at"),
+        "completed_at": session.get("completed_at"),
+    }
+
+
+def public_revision_session_summary(session: Dict[str, Any]) -> Dict[str, Any]:
+    payload = public_revision_session(session)
+    return {
+        "id": payload["id"],
+        "topic": payload["topic"],
+        "status": payload["status"],
+        "difficulty": payload["difficulty"],
+        "document": payload["document"],
+        "score": payload["score"],
+        "accuracy_percent": payload["accuracy_percent"],
+        "question_count": payload["question_count"],
+        "created_at": payload["created_at"],
+        "completed_at": payload["completed_at"],
+    }
+
+
+async def _find_revision_document(user_id: str, document_id: Optional[str], topic: str, missed: List[str]) -> Optional[Dict[str, Any]]:
+    documents = await _get_user_revision_documents(user_id)
+    if document_id:
+        for document in documents:
+            if str(document.get("id")) == str(document_id):
+                return document
+        raise HTTPException(status_code=404, detail="Document not found")
+    if not documents:
+        return None
+    ranked = sorted(documents, key=lambda doc: revision_document_score(topic, missed, doc), reverse=True)
+    best = ranked[0]
+    return best if revision_document_score(topic, missed, best) > 0 else None
+
+
+async def _build_revision_context(user_id: str) -> Dict[str, Any]:
+    quiz_results = await _get_user_quiz_results(user_id)
+    performance = build_quiz_performance_summary(quiz_results)
+    documents = await _get_user_revision_documents(user_id)
+    sessions = await _get_user_revision_sessions(user_id)
+    study_sessions = await _get_user_study_sessions(user_id)
+    recommendations = build_revision_recommendations(
+        performance["weak_topics"], quiz_results, documents, sessions
+    )
+    return {
+        "quiz_results": quiz_results,
+        "performance": performance,
+        "documents": documents,
+        "sessions": sessions,
+        "study_sessions": study_sessions,
+        "recommendations": recommendations,
+    }
+
+
+@api_router.get("/revision/recommendations")
+async def get_revision_recommendations(request: Request):
+    user = await get_current_user(request)
+    context = await _build_revision_context(user["id"])
+    cached = None
+    try:
+        cached_rows = await db.revision_recommendations.find(
+            {"user_id": user["id"]}
+        ).sort([("created_at", -1)]).to_list(1)
+        cached = cached_rows[0] if cached_rows else None
+    except Exception:
+        cached = None
+
+    recommendations = context["recommendations"]
+    generated_by_ai = False
+    generated_at = None
+    if cached and isinstance(cached.get("recommendations"), list) and cached["recommendations"]:
+        refreshed = {revision_topic_key(row.get("topic")): row for row in recommendations}
+        merged = []
+        for stored in cached["recommendations"]:
+            if not isinstance(stored, dict):
+                continue
+            key = revision_topic_key(stored.get("topic"))
+            current = refreshed.get(key)
+            if not current:
+                continue  # the topic is no longer weak, keep the list honest
+            merged.append({**current, "reason": stored.get("reason") or current["reason"], "focus": stored.get("focus")})
+        if merged:
+            recommendations = merged
+            generated_by_ai = True
+            generated_at = cached.get("created_at")
+
+    return {
+        "recommendations": recommendations,
+        "generated_by_ai": generated_by_ai,
+        "generated_at": generated_at,
+        "weak_topics": context["performance"]["weak_topics"],
+        "documents_available": len(context["documents"]),
+        "sessions_completed": len([row for row in context["sessions"] if row.get("status") == "completed"]),
+    }
+
+
+@api_router.post("/revision/recommendations/generate")
+async def generate_revision_recommendations(request: Request):
+    """Ask the AI to explain the data-driven plan in the student's own context."""
+    user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
+    context = await _build_revision_context(user["id"])
+    recommendations = context["recommendations"]
+
+    if not recommendations:
+        return {
+            "recommendations": [],
+            "generated_by_ai": False,
+            "ai_error": None,
+            "message": "Finish a quiz first. Recommendations are built from your real quiz answers.",
+        }
+
+    plan_lines = []
+    for index, row in enumerate(recommendations, start=1):
+        document = row.get("document") or {}
+        excerpt = (row.get("sections") or [{}])[0].get("excerpt", "")[:400]
+        plan_lines.append(
+            f"{index}. Topic: {row['topic']} | accuracy {row['accuracy_percent']}% over "
+            f"{row['questions_answered']} questions | source: {document.get('title') or 'no matching document'}\n"
+            f"   Student missed: {'; '.join(row.get('missed_questions') or []) or 'no recorded misses'}\n"
+            f"   Material excerpt: {excerpt or 'none'}"
+        )
+
+    prompt = f"""Here is a student's real quiz performance, weakest topic first:
+
+{chr(10).join(plan_lines)}
+
+Write a short, specific revision instruction for each topic, in this exact order.
+
+Rules:
+- Explain WHY this topic needs work, using the numbers above (quote them).
+- Say what to do next in one sentence (revise the passage, then answer practice questions).
+- Only mention content that appears in the material excerpt.
+- No generic advice, no extra topics, no invented facts.
+- Return valid JSON only, no markdown fences.
+
+Return ONLY valid JSON:
+{{"recommendations": [{{"topic": "...", "reason": "...", "focus": "..."}}]}}"""
+
+    ai_error = None
+    generated = None
+    try:
+        raw = await llm_generate(
+            system=(
+                "You are a study coach who writes precise, evidence-based revision instructions. "
+                "Return JSON only."
+            ),
+            prompt=prompt,
+        )
+        payload = json.loads(strip_markdown_fences(raw))
+        generated = payload.get("recommendations") if isinstance(payload, dict) else None
+        if not isinstance(generated, list) or not generated:
+            raise ValueError("No recommendations in the AI response.")
+    except Exception as exc:
+        ai_error = (
+            "The AI coach is unavailable right now, so these recommendations use your "
+            "quiz statistics only."
+        )
+        logger.warning("AI revision recommendations failed (%s); returning statistics only.", type(exc).__name__)
+
+    merged = []
+    ai_by_topic = {
+        revision_topic_key(row.get("topic")): row
+        for row in (generated or [])
+        if isinstance(row, dict)
+    }
+    for row in recommendations:
+        key = revision_topic_key(row["topic"])
+        ai_row = ai_by_topic.get(key)
+        merged.append({
+            **row,
+            "reason": (str(ai_row.get("reason")).strip()[:600] if ai_row and ai_row.get("reason") else row["reason"]),
+            "focus": (str(ai_row.get("focus")).strip()[:400] if ai_row and ai_row.get("focus") else None),
+        })
+
+    generated_at = datetime.now(timezone.utc).isoformat()
+    if generated:
+        try:
+            stale_rows = await db.revision_recommendations.find({"user_id": user["id"]}).to_list(20)
+            for stale in stale_rows:
+                stale_id = (stale or {}).get("id")
+                if stale_id:
+                    await db.revision_recommendations.delete_one({"id": stale_id, "user_id": user["id"]})
+        except Exception:
+            pass
+        try:
+            await db.revision_recommendations.insert_one({
+                "id": str(uuid.uuid4()),
+                "user_id": user["id"],
+                "created_at": generated_at,
+                "recommendations": [
+                    {"topic": row["topic"], "reason": row["reason"], "focus": row.get("focus")}
+                    for row in merged
+                ],
+            })
+        except Exception as exc:
+            logger.warning("Caching AI recommendations failed (%s).", type(exc).__name__)
+
+    return {
+        "recommendations": merged,
+        "generated_by_ai": bool(generated),
+        "generated_at": generated_at if generated else None,
+        "ai_error": ai_error,
+        "weak_topics": context["performance"]["weak_topics"],
+        "documents_available": len(context["documents"]),
+        "sessions_completed": len([row for row in context["sessions"] if row.get("status") == "completed"]),
+    }
+
+
+@api_router.get("/revision/overview")
+async def get_revision_overview(request: Request):
+    user = await get_current_user(request)
+    context = await _build_revision_context(user["id"])
+    progress = build_revision_progress(context["quiz_results"], context["study_sessions"])
+    sessions = context["sessions"]
+    active = [public_revision_session_summary(row) for row in sessions if row.get("status") == "active"]
+    completed = [public_revision_session_summary(row) for row in sessions if row.get("status") == "completed"]
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "weak_topics": context["performance"]["weak_topics"],
+        "recent_quizzes": context["performance"]["recent_attempts"],
+        "quiz_performance": {
+            "attempts": context["performance"]["attempts"],
+            "accuracy_percent": context["performance"]["accuracy_percent"],
+            "total_questions": context["performance"]["total_questions"],
+            "last_attempt_at": context["performance"]["last_attempt_at"],
+        },
+        "recommendations": context["recommendations"],
+        "active_sessions": active,
+        "completed_sessions": completed[:10],
+        "progress": progress,
+        "has_data": bool(context["quiz_results"]),
+        "documents_available": len(context["documents"]),
+    }
+
+
+@api_router.get("/revision/sessions")
+async def list_revision_sessions(request: Request):
+    user = await get_current_user(request)
+    sessions = await _get_user_revision_sessions(user["id"])
+    return {
+        "sessions": [public_revision_session(row) for row in sessions],
+        "active": [public_revision_session_summary(row) for row in sessions if row.get("status") == "active"],
+        "completed": [public_revision_session_summary(row) for row in sessions if row.get("status") == "completed"],
+    }
+
+
+def _revision_session_topic_key(session: Dict[str, Any]) -> str:
+    return revision_topic_contract.topic_identity(
+        topic_key=session.get("topic_key"),
+        topic=session.get("topic"),
+    )
+
+
+def _revision_active_session_is_stale(session: Dict[str, Any], now: datetime) -> bool:
+    raw = session.get("updated_at") or session.get("created_at")
+    if not raw:
+        return False
+    try:
+        then = _parse_iso_datetime(raw)
+    except ValueError:
+        return False
+    age_seconds = max(0.0, (now - then).total_seconds())
+    return age_seconds > REVISION_ACTIVE_SESSION_TTL_HOURS * 3600
+
+
+async def _find_active_revision_session(
+    user_id: str,
+    document_id: Optional[str],
+    topic_key: str,
+) -> Optional[Dict[str, Any]]:
+    """Find the active session for this user, document and topic.
+
+    Document id is compared as text (including the empty value) so a session
+    with no document never matches one tied to a document, and another user's
+    sessions are excluded by the query itself.
+    """
+    document_key = str(document_id or "")
+    try:
+        rows = await db.revision_sessions.find(
+            {"user_id": user_id, "status": "active"}
+        ).to_list(50)
+    except Exception:
+        return None
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        if str(row.get("document_id") or "") != document_key:
+            continue
+        if _revision_session_topic_key(row) != topic_key:
+            continue
+        return normalize_supabase_id(row) or dict(row)
+    return None
+
+
+@api_router.post("/revision/sessions")
+async def start_revision_session(req: RevisionSessionRequest, request: Request):
+    user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
+    topic = _revision_clean_topic(req.topic)
+    if not topic:
+        raise HTTPException(status_code=400, detail="A topic is required to start a revision session.")
+
+    quiz_results = await _get_user_quiz_results(user["id"])
+    missed: List[str] = []
+    for result in quiz_results:
+        for graded in result.get("questions") or []:
+            if isinstance(graded, dict) and revision_topic_key(graded.get("topic")) == revision_topic_key(topic):
+                if graded.get("is_correct") is False and graded.get("question"):
+                    missed.append(str(graded["question"]))
+    document = await _find_revision_document(user["id"], req.document_id, topic, missed[:3])
+
+    initial_difficulty = str(req.difficulty or "medium").strip().lower()
+    if initial_difficulty not in REVISION_DIFFICULTY_LEVELS:
+        initial_difficulty = "medium"
+    resolved_document_id = (document or {}).get("id")
+    topic_key = revision_topic_key(topic)
+    now_dt = datetime.now(timezone.utc)
+    now = now_dt.isoformat()
+
+    # Reuse the active session for this user, document and topic. Refresh, back
+    # navigation and extra tabs therefore land on the same session instead of
+    # creating duplicate rows.
+    existing = await _find_active_revision_session(user["id"], resolved_document_id, topic_key)
+    if existing:
+        if not _revision_active_session_is_stale(existing, now_dt):
+            return public_revision_session(existing)
+        try:
+            await db.revision_sessions.update_one(
+                {"id": existing.get("id"), "user_id": user["id"]},
+                {"$set": {
+                    "status": "completed",
+                    "current_question": None,
+                    "ended_early": True,
+                    "updated_at": now,
+                    "completed_at": now,
+                }},
+            )
+        except Exception as exc:
+            logger.warning("Closing a stale revision session failed (%s).", type(exc).__name__)
+
+    brief = await generate_revision_brief(topic, document)
+    question = await generate_revision_question(topic, document, initial_difficulty, [], missed[:3])
+    session = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "topic": topic,
+        "topic_key": revision_topic_key(topic),
+        "document_id": (document or {}).get("id"),
+        "document_title": _revision_title(document),
+        "difficulty": initial_difficulty,
+        "status": "active",
+        "brief": brief,
+        "current_question": question,
+        "asked": [],
+        "score": {"answered": 0, "correct": 0},
+        "question_count": REVISION_SESSION_QUESTIONS,
+        "last_adaptation": None,
+        "ended_early": False,
+        "created_at": now,
+        "updated_at": now,
+        "completed_at": None,
+    }
+
+    try:
+        await db.revision_sessions.insert_one(session)
+    except Exception as exc:
+        error_text = str(exc).lower()
+        if (
+            "duplicate key" in error_text
+            or "23505" in error_text
+            or "unique constraint" in error_text
+            or "revision_sessions_active_unique_idx" in error_text
+        ):
+            # Another request created the active session at the same moment.
+            concurrent = await _find_active_revision_session(user["id"], resolved_document_id, topic_key)
+            if concurrent:
+                return public_revision_session(concurrent)
+        logger.warning("Storing the revision session failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Revision sessions are not available right now. Please try again later.",
+        ) from exc
+
+    return public_revision_session(session)
+
+
+@api_router.get("/revision/sessions/{session_id}")
+async def get_revision_session(session_id: str, request: Request):
+    user = await get_current_user(request)
+    session = await db.revision_sessions.find_one({"id": session_id, "user_id": user["id"]})
+    if not session:
+        raise HTTPException(status_code=404, detail="Revision session not found")
+    return public_revision_session(normalize_supabase_id(session) or dict(session))
+
+
+@api_router.post("/revision/sessions/{session_id}/answer")
+async def answer_revision_question(session_id: str, req: RevisionAnswerRequest, request: Request):
+    user = await get_current_user(request)
+    _enforce_ai_rate_limit(request, user)
+    session = await db.revision_sessions.find_one({"id": session_id, "user_id": user["id"]})
+    if not session:
+        raise HTTPException(status_code=404, detail="Revision session not found")
+    session = normalize_supabase_id(session) or dict(session)
+
+    if session.get("status") == "completed":
+        raise HTTPException(status_code=409, detail="This revision session is already complete.")
+    question = session.get("current_question")
+    if not isinstance(question, dict):
+        raise HTTPException(status_code=409, detail="This session has no question to answer.")
+
+    answer = str(req.answer or "").strip()
+    if not answer:
+        raise HTTPException(status_code=400, detail="Please answer the question before continuing.")
+
+    is_correct = quiz_answer_is_correct(question, answer)
+    asked = list(session.get("asked") or [])
+    now = datetime.now(timezone.utc).isoformat()
+    asked.append({
+        "id": question.get("id"),
+        "type": question.get("type"),
+        "topic": question.get("topic"),
+        "question": question.get("question"),
+        "options": list(question.get("options") or []),
+        "difficulty": question.get("difficulty") or session.get("difficulty") or "medium",
+        "given_answer": answer,
+        "is_correct": is_correct,
+        "correct_answer": _revision_answer_display(question),
+        "explanation": question.get("explanation") or "",
+        "answered_at": now,
+    })
+
+    score = session.get("score") or {}
+    answered = int(score.get("answered") or 0) + 1
+    correct = int(score.get("correct") or 0) + (1 if is_correct else 0)
+    previous_difficulty = str(question.get("difficulty") or session.get("difficulty") or "medium")
+    next_difficulty = revision_next_difficulty(previous_difficulty, is_correct)
+    adaptation = "kept"
+    if next_difficulty != previous_difficulty:
+        adaptation = "raised" if is_correct else "lowered"
+
+    completed = answered >= int(session.get("question_count") or REVISION_SESSION_QUESTIONS)
+    ended_early = False
+    next_question = None
+
+    if not completed:
+        document = None
+        if session.get("document_id"):
+            try:
+                document = await db.documents.find_one({
+                    "id": session["document_id"], "user_id": user["id"], "is_deleted": False,
+                })
+                document = (normalize_supabase_id(document) or dict(document)) if document else None
+            except Exception:
+                document = None
+        missed = [row["question"] for row in asked if not row.get("is_correct")]
+        try:
+            next_question = await generate_revision_question(
+                session.get("topic") or "", document, next_difficulty, asked, missed[:3]
+            )
+        except Exception as exc:
+            # Never trap the student mid-session if the model hiccups: end with the feedback.
+            logger.warning("Next revision question unavailable: %s", getattr(exc, "detail", type(exc).__name__))
+            completed = True
+            ended_early = True
+
+    updates = {
+        "asked": asked,
+        "score": {"answered": answered, "correct": correct},
+        "current_question": next_question,
+        "difficulty": next_difficulty,
+        "last_adaptation": {
+            "from": previous_difficulty,
+            "to": next_difficulty,
+            "direction": adaptation,
+            "based_on": "correct answer" if is_correct else "incorrect answer",
+        },
+        "ended_early": ended_early,
+        "status": "completed" if completed else "active",
+        "updated_at": now,
+        "completed_at": now if completed else None,
+    }
+
+    try:
+        await db.revision_sessions.update_one({"id": session_id, "user_id": user["id"]}, {"$set": updates})
+    except Exception as exc:
+        logger.warning("Updating the revision session failed (%s).", type(exc).__name__)
+
+    updated = {**session, **updates}
+    return {
+        "is_correct": is_correct,
+        "given_answer": answer,
+        "correct_answer": asked[-1]["correct_answer"],
+        "explanation": asked[-1]["explanation"],
+        "difficulty": next_difficulty,
+        "last_adaptation": updates["last_adaptation"],
+        "next_question": _public_revision_question(next_question),
+        "completed": completed,
+        "ended_early": ended_early,
+        "session": public_revision_session(updated),
+    }
+
+
+@api_router.post("/revision/sessions/{session_id}/complete")
+async def complete_revision_session(session_id: str, request: Request):
+    user = await get_current_user(request)
+    session = await db.revision_sessions.find_one({"id": session_id, "user_id": user["id"]})
+    if not session:
+        raise HTTPException(status_code=404, detail="Revision session not found")
+    session = normalize_supabase_id(session) or dict(session)
+
+    if session.get("status") == "completed":
+        return public_revision_session(session)
+
+    now = datetime.now(timezone.utc).isoformat()
+    updates = {
+        "status": "completed",
+        "current_question": None,
+        "updated_at": now,
+        "completed_at": now,
+    }
+    try:
+        await db.revision_sessions.update_one({"id": session_id, "user_id": user["id"]}, {"$set": updates})
+    except Exception as exc:
+        logger.warning("Completing the revision session failed (%s).", type(exc).__name__)
+
+    return public_revision_session({**session, **updates})
+
+
+# ---------------------------------------------------------------------------
+# CSRF / Origin validation
+# ---------------------------------------------------------------------------
+# Auth is an httpOnly cookie. Production needs SameSite=None for the Vercel ->
+# Render hop, so the browser sends the cookie on cross-site requests and CORS
+# alone cannot stop a cross-site form POST from having its side effect. For
+# cookie-authenticated state changes we therefore require an Origin (or, when
+# the request is not cross-site, a Referer) that matches CORS_ORIGINS.
+# Bearer requests are not CSRF-susceptible and stay exempt.
+SAFE_HTTP_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
+CSRF_EXEMPT_PATHS = frozenset({
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/auth/logout",
+    "/api/auth/forgot-password",
+    "/api/auth/reset-password",
+})
+
+
+def _configured_origins() -> List[str]:
+    raw = os.environ.get(
+        "CORS_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,http://127.0.0.1:5173",
+    )
+    origins: List[str] = []
+    for candidate in raw.split(","):
+        cleaned = candidate.strip().rstrip("/")
+        if cleaned:
+            origins.append(cleaned)
+    return origins
+
+
+def _origin_from_referer(referer: str) -> str:
+    if not referer:
+        return ""
+    parsed = urlparse(referer)
+    if not parsed.scheme or not parsed.netloc:
+        return ""
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def _csrf_rejection_reason(request: Request) -> Optional[str]:
+    """Return why a request must be rejected, or None when it may proceed."""
+    if request.method in SAFE_HTTP_METHODS:
+        return None
+
+    path = request.url.path
+    if not path.startswith("/api") or path in CSRF_EXEMPT_PATHS:
+        return None
+
+    if request.headers.get("authorization", "").startswith("Bearer "):
+        return None
+    if not request.cookies.get("access_token"):
+        return None
+
+    origin_header = (request.headers.get("origin") or "").strip()
+    sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
+
+    origin = origin_header
+    if not origin:
+        # A modern browser always sends Origin on a cross-site request, so a
+        # cross-site request without one is rejected rather than inferred.
+        if sec_fetch_site == "cross-site":
+            return "cross-site request without an Origin header"
+        origin = _origin_from_referer(request.headers.get("referer", ""))
+
+    if not origin:
+        return "origin missing"
+
+    cleaned = origin.rstrip("/")
+    request_origin = f"{request.url.scheme}://{request.url.netloc}".rstrip("/")
+    if cleaned == request_origin:
+        # Same-origin app requests need no allow-list entry.
+        return None
+    if cleaned in _configured_origins():
+        return None
+    return f"origin {cleaned} is not allowed"
+
+
+class OriginValidationMiddleware:
+    """Pure ASGI middleware so streaming responses are not wrapped or buffered."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http":
+            return await self.app(scope, receive, send)
+
+        reason = _csrf_rejection_reason(Request(scope))
+        if reason is not None:
+            logger.warning(
+                "Rejected cross-origin %s %s (%s)",
+                scope.get("method"),
+                scope.get("path"),
+                reason,
+            )
+            response = JSONResponse(
+                {"detail": "Cross-origin request rejected"}, status_code=403
+            )
+            return await response(scope, receive, send)
+
+        return await self.app(scope, receive, send)
+
+
+# Staging-only verification aid: requires APP_ENV=staging plus both switches.
+CLIENT_IP_DIAGNOSTIC_REGISTERED = register_client_ip_diagnostic(api_router)
 def _runtime_dependency_status() -> Dict[str, Any]:
     is_production = (os.environ.get("APP_ENV") or "development").lower() == "production"
     database_status = "ok" if HAS_REAL_SUPABASE else "local-fallback"
-    ai_status = "configured" if (OPENROUTER_API_KEY or OPENAI_API_KEY or OPENAI_BASE_URL) else "degraded"
+    ai_status = "configured" if _ai_provider_configured(dict(os.environ)) else "degraded"
     jwt_status = "configured" if os.environ.get("JWT_SECRET") else ("not-required" if not is_production else "missing")
-    storage_status = "ok" if STORAGE_DIR.exists() else "missing"
+    # Readiness must describe the backend that will actually receive uploads.
+    # A local directory existing says nothing about Supabase Storage availability.
+    if _remote_storage_enabled():
+        storage_status = "ok" if _STORAGE_BUCKET_READY else "missing"
+    else:
+        storage_status = "ok" if STORAGE_DIR.exists() else "missing"
 
     dependencies = {
         "storage": storage_status,
@@ -5533,6 +10634,18 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+app.add_middleware(OriginValidationMiddleware)
+
+# Environments in which the development seed may create or update the well-known
+# default admin account. Anything else -- including an unset or misspelled APP_ENV --
+# is treated as production, so the default credentials can never appear in production.
+DEV_SEED_ENVIRONMENTS = frozenset({"development", "test", "local"})
+DEFAULT_ADMIN_EMAIL = "admin@studyai.com"
+DEFAULT_ADMIN_PASSWORD = "admin123"
+MIN_PRODUCTION_ADMIN_PASSWORD_LENGTH = 16
+
+
 
 def _env_value(env: Dict[str, str], name: str) -> str:
     return (env.get(name) or "").strip()
@@ -5635,44 +10748,185 @@ def _audit_startup_config(env: Optional[Dict[str, str]] = None) -> List[Dict[str
     return issues
 
 
-async def seed_admin():
-    app_env = (os.environ.get("APP_ENV") or "development").lower()
-    admin_email = os.environ.get("ADMIN_EMAIL")
-    admin_password = os.environ.get("ADMIN_PASSWORD")
 
-    if app_env == "production":
-        if not admin_email or not admin_password:
-            logger.warning("Production mode: ADMIN_EMAIL and ADMIN_PASSWORD must both be configured before startup completes.")
-            return
-        admin_email = admin_email.strip()
-        admin_password = admin_password.strip()
-    else:
-        admin_email = (admin_email or "admin@studyai.com").strip()
-        admin_password = (admin_password or "admin123").strip()
+def resolve_app_environment() -> str:
+    """Return the normalized deployment environment, failing closed.
 
+    ``APP_ENV`` is unset on the current production service, which used to mean
+    "development". An unset, blank or unrecognised value is now reported as
+    production so the development seed stays disabled.
+    """
+    raw = (os.environ.get("APP_ENV") or "").strip().lower()
+    return raw or "production"
+
+
+def is_development_environment(app_env: str) -> bool:
+    return app_env in DEV_SEED_ENVIRONMENTS
+
+
+async def _seed_admin_account(admin_email: str, admin_password: str, *, allow_password_update: bool, app_env: str) -> bool:
+    """Create the admin account once, never rewriting an existing password in production."""
     existing = await db.users.find_one({"email": admin_email})
     if existing is None:
-        admin_id = str(uuid.uuid4())
-        hashed = hash_password(admin_password)
         await db.users.insert_one({
-            "id": admin_id,
+            "id": str(uuid.uuid4()),
             "email": admin_email,
-            "password_hash": hashed,
+            "password_hash": hash_password(admin_password),
             "name": "Admin",
             "role": "admin",
             "onboarded": True,
             "created_at": datetime.now(timezone.utc).isoformat()
         })
-        logger.info("Admin user created for %s", admin_email)
-    elif not verify_password(admin_password, existing.get("password_hash", "")):
+        logger.info("Admin user created: %s (APP_ENV=%s)", admin_email, app_env)
+        return True
+
+    existing_hash = existing.get("password_hash") if isinstance(existing, dict) else None
+    if not existing_hash:
+        logger.error(
+            "Admin account %s exists without a usable password_hash; refusing to modify it. "
+            "Reset it through Supabase directly if that account must be recovered.",
+            admin_email,
+        )
+        return False
+
+    if not allow_password_update:
+        logger.info("Admin user already exists: %s; leaving its password unchanged.", admin_email)
+        return False
+
+    try:
+        password_matches = verify_password(admin_password, existing_hash)
+    except (ValueError, TypeError):
+        password_matches = False
+    if not password_matches:
         await db.users.update_one({"email": admin_email}, {"$set": {"password_hash": hash_password(admin_password)}})
-        logger.info("Admin password updated for %s", admin_email)
+        logger.info("Development admin password updated for %s (APP_ENV=%s).", admin_email, app_env)
+    return False
+
+
+def _write_dev_credentials(admin_email: str, admin_password: str) -> None:
+    """Write developer-only test credentials. Never called outside development."""
+    # Write test credentials to the repository-local memory directory so startup
+    # succeeds on systems where /app is not writable.
+    mem_dir = ROOT_DIR / "memory"
+    mem_dir.mkdir(parents=True, exist_ok=True)
+    with open(mem_dir / "test_credentials.md", "w") as f:
+        f.write(f"""# Test Credentials
+
+## Admin Account
+- Email: {admin_email}
+- Password: {admin_password}
+- Role: admin
+
+## Endpoints
+- POST /api/auth/register
+- POST /api/auth/login
+- GET /api/auth/me
+- POST /api/auth/logout
+- POST /api/auth/onboarding
+- POST /api/auth/forgot-password
+- POST /api/auth/reset-password
+- POST /api/documents/upload
+- GET /api/documents
+- POST /api/ai/summary
+- POST /api/ai/tutor
+- POST /api/ai/quiz
+- POST /api/ai/flashcards
+- POST /api/ai/study-plan
+- GET /api/progress/stats
+- GET /api/dashboard
+""")
+
+
+async def seed_admin():
+    """Provision the admin account at startup, failing closed outside development.
+
+    Production rules:
+      * both ADMIN_EMAIL and ADMIN_PASSWORD are required -- there is no default login;
+      * the password must be at least MIN_PRODUCTION_ADMIN_PASSWORD_LENGTH characters;
+      * an existing admin is never modified, so a reboot cannot rotate a live password;
+      * no plaintext credentials are ever written to disk.
+
+    New production deployments should prefer the one-off ``backend/create_admin.py``
+    bootstrap instead of seeding from application startup.
+    """
+    app_env = resolve_app_environment()
+    admin_email = (os.environ.get("ADMIN_EMAIL") or "").strip()
+    admin_password = os.environ.get("ADMIN_PASSWORD") or ""
+
+    if not is_development_environment(app_env):
+        if not admin_email or not admin_password:
+            logger.warning(
+                "APP_ENV=%s: skipping admin seeding because both ADMIN_EMAIL and ADMIN_PASSWORD "
+                "must be set; no default credentials are ever created in production. "
+                "Use `python backend/create_admin.py` for a one-off bootstrap.",
+                app_env,
+            )
+            return
+
+        if len(admin_password) < MIN_PRODUCTION_ADMIN_PASSWORD_LENGTH:
+            logger.error(
+                "APP_ENV=%s: refusing to seed an admin account because ADMIN_PASSWORD is shorter "
+                "than %d characters.",
+                app_env,
+                MIN_PRODUCTION_ADMIN_PASSWORD_LENGTH,
+            )
+            return
+
+        await _seed_admin_account(admin_email, admin_password, allow_password_update=False, app_env=app_env)
+        return
+
+    # Development, test and local only: the convenient default login stays available.
+    admin_email = admin_email or DEFAULT_ADMIN_EMAIL
+    admin_password = admin_password or DEFAULT_ADMIN_PASSWORD
+    await _seed_admin_account(admin_email, admin_password, allow_password_update=True, app_env=app_env)
+    _write_dev_credentials(admin_email, admin_password)
+
+def verify_storage_backend_at_startup() -> bool:
+    """Verify remote storage before production receives traffic.
+
+    A failed private-bucket check must fail the new production instance so the
+    host keeps the previous healthy release serving traffic. Non-production
+    environments may start degraded for diagnostics.
+    """
+    if not _remote_storage_enabled():
+        return True
+    try:
+        return ensure_storage_bucket()
+    except StorageConfigurationError as exc:
+        logger.error("Upload storage is not usable: %s", exc)
+        if resolve_app_environment() == "production":
+            raise RuntimeError(
+                "Supabase Storage must be reachable and verified private before production startup."
+            ) from exc
+        return False
+    except Exception as exc:  # pragma: no cover - depends on the live bucket
+        logger.error("Upload storage is unavailable at startup (%s).", type(exc).__name__)
+        if resolve_app_environment() == "production":
+            raise RuntimeError(
+                "Supabase Storage could not be verified before production startup."
+            ) from exc
+        return False
+
 
 @app.on_event("startup")
 async def startup():
-    logger.info(f"Local storage directory: {STORAGE_DIR}")
-    logger.info(f"Using OpenRouter model: {OPENAI_MODEL}")
+    # Refuse to boot with unsafe production configuration before doing any I/O.
+    validate_security_config()
+    validate_storage_config()
+    log_client_identity_config()
 
+    logger.info("Upload storage backend: %s", STORAGE_BACKEND)
+    verify_storage_backend_at_startup()
+
+    start_rate_limit_cleanup()
+    logger.info(
+        "AI provider: %s model=%s profiles=%s timeout=%ss retries=%s",
+        PRIMARY_AI_PROFILE.name,
+        OPENAI_MODEL,
+        len(AI_PROFILES),
+        PRIMARY_AI_PROFILE.timeout_seconds,
+        PRIMARY_AI_PROFILE.max_retries,
+    )
     _audit_startup_config()
 
     await seed_admin()
@@ -5683,13 +10937,19 @@ async def startup():
     await db.quizzes.create_index("user_id")
     await db.flashcard_sets.create_index("user_id")
     await db.study_plans.create_index("user_id")
+    await db.study_plan_sessions.create_index("user_id")
+    await db.study_plan_sessions.create_index("plan_id")
+    await db.concept_maps.create_index("user_id")
     await db.study_sessions.create_index("user_id")
     await db.study_sessions.create_index("date_local")
     await db.streaks.create_index("user_id")
     await db.notes.create_index("user_id")
+    await db.revision_sessions.create_index("user_id")
+    await db.revision_recommendations.create_index("user_id")
 
     logger.info("Database indexes created")
 
 @app.on_event("shutdown")
 async def shutdown_db_client():
+    await stop_rate_limit_cleanup()
     return None

@@ -1,398 +1,778 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { documentService, aiService } from '../services/api';
-import { HelpCircle, Check, X, Clock3, ChevronLeft, ChevronRight, Flag, Send } from 'lucide-react';
+import { documentService, aiService, quizService } from '../services/api';
+import { HelpCircle, Check, X, AlertTriangle } from 'lucide-react';
 import { toast } from 'sonner';
 import StudyWorkspace from '../components/StudyWorkspace';
+import { QUIZ } from '../constants/testIds';
 
-const STORAGE_PREFIX = 'mock_exam_answers_';
-const HISTORY_KEY = 'mock_exam_history';
+const CHOICE_TYPES = ['multiple_choice', 'true_false'];
+const TYPED_TYPES = ['short_answer', 'fill_in_blank'];
+const ANSWER_LABELS = ['A', 'B', 'C', 'D'];
+// Kept in step with the server: a topic needs at least this many questions
+// before a below-threshold score is called out as a weak area.
+const WEAK_TOPIC_MIN_QUESTIONS = 2;
+const WEAK_TOPIC_THRESHOLD_PERCENT = 70;
 
-const readStoredAttempts = () => {
-  try {
-    const parsed = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
-  } catch (error) {
-    return [];
+// One id per attempt. Retrying a save reuses it so the backend can store the
+// attempt exactly once, while a brand new attempt always gets a fresh id.
+const createAttemptId = () => {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
   }
+  return `attempt-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 };
 
-const defaultConfig = {
-  difficulty: 'mixed',
-  question_types: ['multiple_choice', 'short_answer'],
-  num_questions: 8,
-  duration_minutes: 45,
-  topic_selection: [],
+// Same normalization the server uses to grade, so the local fallback and the
+// server agree on whether an answer matches.
+const normalizeAnswer = (value) =>
+  String(value ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\u2019/g, "'")
+    .replace(/[^\w\s'./-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const asFiniteNumber = (value, fallback = null) => {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return fallback;
+  const number = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(number) ? number : fallback;
 };
 
-const formatTime = (seconds) => {
-  const mins = Math.floor(seconds / 60);
-  const remainingSeconds = seconds % 60;
-  return `${String(mins).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`;
+const uniqueAnswers = (values) => [...new Set(values.filter(Boolean))];
+
+const answerLabelIndex = (value) => ANSWER_LABELS.indexOf(String(value ?? '').trim().toUpperCase());
+
+const optionsFor = (question) => (Array.isArray(question?.options) ? question.options : []);
+
+// Multiple choice can arrive as a letter ("B") or as the option text, so resolve
+// both spellings to the option the student actually sees.
+const optionTextFor = (question, value) => {
+  const options = optionsFor(question);
+  const labelIndex = answerLabelIndex(value);
+  if (labelIndex >= 0 && options[labelIndex] !== undefined) return String(options[labelIndex]);
+  const expected = normalizeAnswer(value);
+  const matchedIndex = options.findIndex((option) => normalizeAnswer(option) === expected);
+  return matchedIndex >= 0 ? String(options[matchedIndex]) : String(value ?? '').trim();
 };
 
-const getTypeLabel = (type) => {
-  switch (type) {
-    case 'multiple_choice':
-      return 'Multiple Choice';
-    case 'short_answer':
-      return 'Short Answer';
-    case 'structured':
-      return 'Structured';
-    default:
-      return type;
+const expectedAnswers = (question) => {
+  if (!question || typeof question !== 'object') return [];
+  const type = String(question.type || '').trim().toLowerCase();
+  const correctAnswer = question.correct_answer;
+
+  if (type === 'multiple_choice') {
+    const options = optionsFor(question);
+    const labelIndex = answerLabelIndex(correctAnswer);
+    if (labelIndex >= 0) {
+      return uniqueAnswers([
+        labelIndex < options.length ? normalizeAnswer(options[labelIndex]) : '',
+        ANSWER_LABELS[labelIndex].toLowerCase(),
+      ]);
+    }
+    return uniqueAnswers([normalizeAnswer(correctAnswer)]);
   }
+
+  if (type === 'true_false') {
+    const label = String(correctAnswer ?? '').trim().toLowerCase();
+    return ['true', 'a', 'yes', 'correct'].includes(label)
+      ? ['true', 'a', 'yes']
+      : ['false', 'b', 'no'];
+  }
+
+  const raw = String(question.answer || correctAnswer || '').trim();
+  return uniqueAnswers(raw.split(/[|;]/).map(normalizeAnswer));
 };
 
-const Quiz = () => {
+const answerIsCorrect = (question, givenAnswer) => {
+  const normalized = normalizeAnswer(givenAnswer);
+  if (!normalized) return false;
+
+  const expected = expectedAnswers(question);
+  if (!expected.length) return false;
+  if (expected.includes(normalized)) return true;
+
+  // Typed answers are hand-written, so an accepted phrase inside a fuller
+  // sentence still counts. Choice answers must match exactly.
+  const type = String(question?.type || '').trim().toLowerCase();
+  if (TYPED_TYPES.includes(type)) {
+    return expected.some((candidate) => candidate.length >= 3 && normalized.includes(candidate));
+  }
+  return false;
+};
+
+const canonicalAnswer = (question) => {
+  if (!question) return '';
+  const type = String(question.type || '').trim().toLowerCase();
+
+  if (type === 'multiple_choice') {
+    if (question.correct_answer === undefined || question.correct_answer === null) return '';
+    return optionTextFor(question, question.correct_answer);
+  }
+
+  if (type === 'true_false') {
+    const label = String(question.correct_answer ?? '').trim().toLowerCase();
+    return ['true', 'a', 'yes', 'correct'].includes(label) ? 'True' : 'False';
+  }
+
+  return String(question.answer || question.correct_answer || '').trim();
+};
+
+const correctOptionIndex = (question) => {
+  const options = optionsFor(question);
+  const labelIndex = answerLabelIndex(question?.correct_answer);
+  if (labelIndex >= 0 && options[labelIndex] !== undefined) return labelIndex;
+  const expected = normalizeAnswer(question?.correct_answer);
+  return options.findIndex((option) => normalizeAnswer(option) === expected);
+};
+
+const topicRowsFrom = (rows) => {
+  const buckets = new Map();
+  rows.forEach((row) => {
+    const topic = String(row.topic || 'General').trim() || 'General';
+    const key = topic.toLowerCase();
+    const bucket = buckets.get(key) || { topic, questions: 0, correct: 0 };
+    bucket.questions += 1;
+    if (row.is_correct) bucket.correct += 1;
+    buckets.set(key, bucket);
+  });
+
+  return [...buckets.values()].map((bucket) => ({
+    ...bucket,
+    accuracy_percent: bucket.questions ? Math.round((bucket.correct / bucket.questions) * 100) : 0,
+  }));
+};
+
+const normalizeTopicRows = (rows) => {
+  if (!Array.isArray(rows)) return [];
+
+  return rows
+    .filter((row) => row && typeof row === 'object' && typeof row.topic === 'string' && row.topic.trim())
+    .map((row) => {
+      const questions = Math.max(0, Math.round(asFiniteNumber(row.questions, 0)));
+      const correct = Math.min(questions, Math.max(0, Math.round(asFiniteNumber(row.correct, 0))));
+      const reported = asFiniteNumber(row.accuracy_percent);
+      const accuracy = reported === null
+        ? (questions ? Math.round((correct / questions) * 100) : 0)
+        : reported;
+      return {
+        topic: row.topic.trim(),
+        questions,
+        correct,
+        accuracy_percent: Math.min(100, Math.max(0, Math.round(accuracy))),
+      };
+    });
+};
+
+// One rule for weak topics: enough questions on a topic, below the threshold,
+// no duplicates, weakest first.
+const deriveWeakTopics = (topicRows) => {
+  const seen = new Set();
+  return (topicRows || [])
+    .filter((row) => row.questions >= WEAK_TOPIC_MIN_QUESTIONS
+      && row.accuracy_percent < WEAK_TOPIC_THRESHOLD_PERCENT)
+    .filter((row) => {
+      const key = row.topic.toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort((a, b) => a.accuracy_percent - b.accuracy_percent || b.questions - a.questions)
+    .slice(0, 5)
+    .map((row) => ({
+      topic: row.topic,
+      questions: row.questions,
+      correct: row.correct,
+      accuracy_percent: row.accuracy_percent,
+    }));
+};
+
+const summarize = (source, rows, topicRows, saved) => {
+  const totalQuestions = rows.length;
+  const correct = rows.filter((row) => row.is_correct).length;
+  const answered = rows.filter((row) => row.given_answer).length;
+  const weakTopics = deriveWeakTopics(topicRows);
+
+  return {
+    source,
+    saved,
+    total_questions: totalQuestions,
+    correct,
+    // The server counts unanswered questions as incorrect, and so does this.
+    incorrect: Math.max(0, totalQuestions - correct),
+    answered,
+    unanswered: Math.max(0, totalQuestions - answered),
+    accuracy_percent: totalQuestions ? Math.round((correct / totalQuestions) * 100) : 0,
+    questions: rows,
+    by_topic: topicRows,
+    weak_topics: weakTopics,
+    has_limited_topic_evidence: weakTopics.length === 0
+      && topicRows.some((row) => row.questions < WEAK_TOPIC_MIN_QUESTIONS),
+  };
+};
+
+// Local fallback grading, used only when the server response cannot be used.
+const gradeLocally = (questions, answers) => {
+  const rows = (questions || []).map((question, index) => {
+    const givenAnswer = String(answers?.[index] ?? '').trim();
+    return {
+      index,
+      is_correct: answerIsCorrect(question, givenAnswer),
+      given_answer: givenAnswer,
+      correct_answer: canonicalAnswer(question),
+      explanation: String(question?.explanation || ''),
+      topic: String(question?.topic || 'General').trim() || 'General',
+    };
+  });
+
+  return summarize('local', rows, topicRowsFrom(rows), false);
+};
+
+// A defensive wrapper around the server response: it keeps the server's grading
+// when that is usable and never trusts a malformed field. Returns null when the
+// payload carries no trustworthy grading at all, so the caller can fall back.
+const normalizeServerResult = (data, questions, answers) => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+
+  const hasGradingData = Array.isArray(data.questions)
+    || asFiniteNumber(data.total_questions) !== null
+    || asFiniteNumber(data.correct) !== null;
+  if (!hasGradingData) return null;
+
+  const serverRows = Array.isArray(data.questions) ? data.questions : [];
+  const rows = (questions || []).map((question, index) => {
+    const candidate = serverRows.find((row) => row && typeof row === 'object' && asFiniteNumber(row.index) === index)
+      || serverRows[index];
+    const row = candidate && typeof candidate === 'object' ? candidate : {};
+    const givenAnswer = typeof row.given_answer === 'string'
+      ? row.given_answer.trim()
+      : String(answers?.[index] ?? '').trim();
+
+    return {
+      index,
+      is_correct: typeof row.is_correct === 'boolean'
+        ? row.is_correct
+        : answerIsCorrect(question, givenAnswer),
+      given_answer: givenAnswer,
+      // Show the option text rather than a bare letter, whichever spelling the
+      // server used for the correct answer.
+      correct_answer: question ? canonicalAnswer(question) : String(row.correct_answer ?? '').trim(),
+      explanation: typeof row.explanation === 'string' && row.explanation
+        ? row.explanation
+        : String(question?.explanation || ''),
+      topic: typeof row.topic === 'string' && row.topic.trim()
+        ? row.topic.trim()
+        : String(question?.topic || 'General').trim() || 'General',
+    };
+  });
+
+  const reportedTopics = normalizeTopicRows(data.by_topic);
+  const topicRows = reportedTopics.length ? reportedTopics : topicRowsFrom(rows);
+  return summarize('server', rows, topicRows, data.saved !== false);
+};
+
+const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDraft = false } = {}) => {
   const [searchParams] = useSearchParams();
-  const docId = searchParams.get('doc');
+  const docId = fixedDocumentId || searchParams.get('doc');
+  const draftKey = `ai-study-quiz-draft:${docId || 'all'}`;
+  const [topicInput, setTopicInput] = useState(topic || searchParams.get('topic') || '');
   const [documents, setDocuments] = useState([]);
   const [selectedDocs, setSelectedDocs] = useState(docId ? [docId] : []);
-  const [questionTypes, setQuestionTypes] = useState(['multiple_choice', 'short_answer']);
-  const [difficulty, setDifficulty] = useState('mixed');
+  const [questionTypes, setQuestionTypes] = useState(['multiple_choice']);
+  const [difficulty, setDifficulty] = useState('medium');
   const [numQuestions, setNumQuestions] = useState(8);
-  const [durationMinutes, setDurationMinutes] = useState(45);
-  const [topicInput, setTopicInput] = useState('');
-  const [topicSelection, setTopicSelection] = useState([]);
-  const [exam, setExam] = useState(null);
+  const [quiz, setQuiz] = useState(null);
   const [answers, setAnswers] = useState({});
-  const [showResults, setShowResults] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [loadingStep, setLoadingStep] = useState(0);
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [reviewQuestions, setReviewQuestions] = useState({});
-  const [timeRemaining, setTimeRemaining] = useState(45 * 60);
-  const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState(null);
-  const [previousAttempts, setPreviousAttempts] = useState(readStoredAttempts);
+  const [showResults, setShowResults] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  // 'idle' | 'saving' | 'saved' | 'unsaved' | 'local'. Kept separate from the
+  // grading result so a failed save never masquerades as a saved attempt.
+  const [saveState, setSaveState] = useState('idle');
+  const [submitNotice, setSubmitNotice] = useState('');
+  const [loadingStep, setLoadingStep] = useState(0);
+  const [previousAttempts, setPreviousAttempts] = useState([]);
+  const [loadingAttempt, setLoadingAttempt] = useState(false);
+  // The setup card is shown beside an existing quiz when the student is
+  // preparing a replacement, so the current quiz stays visible until a new one
+  // has actually been generated.
+  const [showSetup, setShowSetup] = useState(false);
+  const [confirmReplaceOpen, setConfirmReplaceOpen] = useState(false);
+  // Set synchronously on click so a second click in the same tick cannot start
+  // another AI request before React has re-rendered the disabled button.
+  const generatingRef = useRef(false);
+  // Synchronous guards: React state alone cannot stop a second click that lands
+  // before the re-render, nor identify a response that belongs to an old quiz.
   const submittingRef = useRef(false);
+  const activeQuizIdRef = useRef(null);
+  const attemptRef = useRef(null);
+  const submitRequestRef = useRef(0);
 
   useEffect(() => {
     const fetchDocs = async () => {
       try {
         const { data } = await documentService.list();
         setDocuments(data);
-        if (docId && data.length > 0) {
-          setSelectedDocs([docId]);
-        }
       } catch (e) {
         toast.error('Failed to load documents');
       }
     };
     fetchDocs();
-  }, [docId]);
+  }, []);
 
   useEffect(() => {
-    if (!loading) return undefined;
-    const stages = [
-      { label: 'Scanning the document', progress: 20 },
-      { label: 'Selecting topics and difficulty', progress: 45 },
-      { label: 'Creating exam questions', progress: 72 },
-      { label: 'Preparing the exam interface', progress: 96 },
-    ];
+    if (!generating) return undefined;
 
     const interval = setInterval(() => {
-      setLoadingStep((prev) => (prev + 1) % stages.length);
+      setLoadingStep((prev) => {
+        const next = (prev + 1) % 4;
+        return next;
+      });
     }, 700);
 
     return () => clearInterval(interval);
-  }, [loading]);
+  }, [generating]);
 
   useEffect(() => {
-    if (!exam || result) return undefined;
-    const timer = setInterval(() => {
-      setTimeRemaining((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [exam, result]);
+    if (topic) setTopicInput(topic);
+  }, [topic]);
 
+  // Restore an in-progress quiz when the student navigates back to it.
   useEffect(() => {
-    if (!exam) return;
-    const storageKey = `${STORAGE_PREFIX}${exam.id}`;
-    const saved = localStorage.getItem(storageKey);
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        setAnswers(parsed.answers || {});
-        setReviewQuestions(parsed.reviewQuestions || {});
-      } catch (error) {
-        // Ignore invalid saved state.
-      }
+    if (!enableDraft || typeof window === 'undefined') return;
+    try {
+      const raw = window.localStorage.getItem(draftKey);
+      if (!raw) return;
+      const draft = JSON.parse(raw);
+      if (!draft?.quiz?.id) return;
+      setQuiz(draft.quiz);
+      activeQuizIdRef.current = draft.quiz.id;
+      setAnswers(draft.answers || {});
+      setResult(draft.result || null);
+      setShowResults(Boolean(draft.showResults));
+      setSaveState(draft.saveState || 'idle');
+      if (draft.topicInput) setTopicInput(draft.topicInput);
+    } catch (error) {
+      // Ignore a corrupted draft; the student can generate a new quiz.
     }
-  }, [exam]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enableDraft, draftKey]);
 
-  const selectedDocument = documents.find((doc) => selectedDocs.includes(doc.id)) || null;
-  const currentQuestion = exam?.questions?.[currentQuestionIndex] || null;
+  useEffect(() => {
+    if (!enableDraft || typeof window === 'undefined' || !quiz?.id) return;
+    try {
+      window.localStorage.setItem(draftKey, JSON.stringify({
+        quiz, answers, result, showResults, saveState, topicInput,
+      }));
+    } catch (error) {
+      // Storage can be full or blocked; the quiz still works in memory.
+    }
+  }, [enableDraft, draftKey, quiz, answers, result, showResults, saveState, topicInput]);
 
-  const persistExamState = (nextAnswers, nextReview) => {
-    if (!exam) return;
-    const storageKey = `${STORAGE_PREFIX}${exam.id}`;
-    localStorage.setItem(storageKey, JSON.stringify({
-      answers: nextAnswers,
-      reviewQuestions: nextReview,
-    }));
-  };
+  useEffect(() => {
+    if (typeof quizService?.listAttempts !== 'function') return;
+    let active = true;
+    quizService.listAttempts()
+      .then((response) => {
+        if (!active) return;
+        const list = response?.data?.attempts || [];
+        setPreviousAttempts(Array.isArray(list) ? list.slice(0, 5) : []);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [result]);
 
   const toggleDoc = (id) => {
-    setSelectedDocs((prev) => (prev.includes(id) ? prev.filter((d) => d !== id) : [id]));
+    // Inside the revision workspace the document stays fixed to the open one.
+    if (embedded) return;
+    setSelectedDocs((prev) => (prev.includes(id) ? prev.filter((d) => d !== id) : [...prev, id]));
   };
 
   const toggleQuestionType = (type) => {
     setQuestionTypes((prev) => (prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]));
   };
 
-  const addTopic = () => {
-    const value = topicInput.trim();
-    if (!value) return;
-    setTopicSelection((prev) => (prev.includes(value) ? prev : [...prev, value]));
-    setTopicInput('');
-  };
-
-  const removeTopic = (topic) => {
-    setTopicSelection((prev) => prev.filter((item) => item !== topic));
-  };
-
-  const generateExam = async () => {
-    if (!selectedDocs[0] || questionTypes.length === 0) {
-      toast.error('Select a document and at least one question type.');
+  const generateQuiz = async () => {
+    if (generatingRef.current || submittingRef.current) return;
+    if (selectedDocs.length === 0 || questionTypes.length === 0) {
+      toast.error('Please select at least one document and question type');
       return;
     }
 
-    setLoading(true);
+    const replacing = Boolean(quiz);
+    generatingRef.current = true;
+    setGenerating(true);
     setLoadingStep(0);
     try {
-      const { data } = await aiService.generateMockExam({
-        document_id: selectedDocs[0],
-        topic_selection: topicSelection.length ? topicSelection : ['General'],
-        difficulty,
-        question_types: questionTypes,
-        num_questions: numQuestions,
-        duration_minutes: durationMinutes,
-      });
-
-      setExam(data);
+      const { data } = await aiService.generateQuiz(selectedDocs, questionTypes, difficulty, numQuestions, topicInput.trim() || null);
+      // Only swap the quiz once the new one has arrived, so a failed request
+      // leaves the current quiz, answers and results untouched.
+      setQuiz(data);
+      activeQuizIdRef.current = data?.id ?? null;
+      attemptRef.current = null;
       setAnswers({});
-      setReviewQuestions({});
-      setCurrentQuestionIndex(0);
-      setTimeRemaining(data.duration_minutes * 60);
       setResult(null);
+      setSaveState('idle');
+      setSubmitNotice('');
       setShowResults(false);
-      toast.success('Mock exam created successfully.');
-    } catch (error) {
-      toast.error(error?.response?.data?.detail || 'Unable to generate the mock exam.');
+      setShowSetup(false);
+      toast.success(replacing ? 'New quiz ready. Your previous quiz was replaced.' : 'Quiz generated!');
+    } catch (e) {
+      toast.error(
+        replacing
+          ? 'Could not generate a new quiz. Your current quiz and results are unchanged.'
+          : 'Failed to generate quiz',
+      );
     } finally {
-      setLoading(false);
+      generatingRef.current = false;
+      setGenerating(false);
     }
   };
 
-  const handleAnswerChange = (questionId, value) => {
-    setAnswers((prev) => {
-      const next = { ...prev, [questionId]: value };
-      persistExamState(next, reviewQuestions);
-      return next;
-    });
+  const retryQuiz = () => {
+    if (!quiz || submittingRef.current || generatingRef.current) return;
+    attemptRef.current = null;
+    setAnswers({});
+    setResult(null);
+    setShowResults(false);
+    setSaveState('idle');
+    setSubmitNotice('');
+    toast.success('Quiz reset. Try again when ready.');
   };
 
-  const toggleReview = (questionId) => {
-    setReviewQuestions((prev) => {
-      const next = { ...prev, [questionId]: !prev[questionId] };
-      persistExamState(answers, next);
-      return next;
-    });
+  const reviewPreviousAttempt = async (attemptId) => {
+    if (loadingAttempt || typeof quizService?.getAttempt !== 'function') return;
+    setLoadingAttempt(true);
+    try {
+      const { data } = await quizService.getAttempt(attemptId);
+      const rows = Array.isArray(data?.questions) ? data.questions : [];
+      if (rows.length === 0) {
+        toast.error('This attempt has no saved question details to review.');
+        return;
+      }
+      const restoredQuestions = rows.map((row) => ({
+        type: row.type || 'short_answer',
+        topic: row.topic || 'General',
+        question: row.question,
+        options: row.options || [],
+        correct_answer: row.correct_answer,
+        explanation: row.explanation || '',
+      }));
+      const restoredAnswers = Object.fromEntries(rows.map((row, index) => [index, row.given_answer || '']));
+      setQuiz({ id: data.quiz_id || `attempt-${attemptId}`, quiz_data: { questions: restoredQuestions } });
+      activeQuizIdRef.current = data.quiz_id || `attempt-${attemptId}`;
+      setAnswers(restoredAnswers);
+      setResult(normalizeServerResult(data, restoredQuestions, restoredAnswers) || gradeLocally(restoredQuestions, restoredAnswers));
+      setShowResults(true);
+      setSaveState('saved');
+      setSubmitNotice('');
+      setShowSetup(false);
+      toast.success('Previous attempt loaded.');
+    } catch (requestError) {
+      toast.error(requestError?.response?.data?.detail || 'Could not load this attempt.');
+    } finally {
+      setLoadingAttempt(false);
+    }
   };
 
-  const handleSubmit = useCallback(async (autoSubmit = false) => {
-    if (!exam || submittingRef.current) return;
-    if (!autoSubmit && !window.confirm('Submit this mock exam now?')) return;
+  const requestNewQuiz = () => {
+    if (submittingRef.current) return;
+    if (!quiz) {
+      setShowSetup(true);
+      return;
+    }
+    setConfirmReplaceOpen(true);
+  };
 
+  const questions = quiz?.quiz_data?.questions || [];
+
+  const applyLocalResult = (attemptQuestions, attemptAnswers) => {
+    setResult(gradeLocally(attemptQuestions, attemptAnswers));
+    setShowResults(true);
+    setSaveState('local');
+  };
+
+  const submitQuiz = async () => {
+    if (!quiz || submittingRef.current || generatingRef.current) return;
+
+    const answeredCount = questions.filter((question, index) => String(answers[index] ?? '').trim()).length;
+    if (!answeredCount) {
+      // An empty attempt would only ever be recorded as a misleading 0%.
+      setSubmitNotice('Answer at least one question before submitting. Unanswered questions count as incorrect.');
+      return;
+    }
+
+    const quizId = quiz.id;
+    const attemptQuestions = questions;
+    const submittedAnswers = { ...answers };
+    const attemptId = createAttemptId();
+    const requestId = submitRequestRef.current + 1;
+    submitRequestRef.current = requestId;
+    attemptRef.current = { quizId, answers: submittedAnswers, questions: attemptQuestions, attemptId };
     submittingRef.current = true;
     setSubmitting(true);
+    setSubmitNotice('');
+    setSaveState('saving');
+
     try {
-      const { data } = await aiService.submitMockExam({ exam_id: exam.id, answers });
-      setResult(data);
+      const response = await quizService.submitResult(quizId, submittedAnswers, attemptId);
+      // A response for a quiz that is no longer active must never overwrite the
+      // answers, results or save state of the quiz the student is looking at.
+      if (requestId !== submitRequestRef.current || quizId !== activeQuizIdRef.current) return;
+
+      const graded = normalizeServerResult(response?.data, attemptQuestions, submittedAnswers);
+      if (!graded) {
+        applyLocalResult(attemptQuestions, submittedAnswers);
+        toast.error('The graded result could not be read. Showing your checked answers below.');
+        return;
+      }
+
+      setResult(graded);
       setShowResults(true);
-      const history = [
-        ...readStoredAttempts(),
-        {
-          exam_id: exam.id,
-          percentage: data.percentage,
-          total_marks: data.total_marks,
-          max_marks: data.max_marks,
-          created_at: new Date().toISOString(),
-        },
-      ].slice(-5);
-      localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
-      setPreviousAttempts(history);
-      localStorage.removeItem(`${STORAGE_PREFIX}${exam.id}`);
-      toast.success(autoSubmit ? 'Time expired. Your exam has been submitted.' : `Submitted! You scored ${data.percentage}%`);
-    } catch (error) {
-      toast.error(error?.response?.data?.detail || 'Unable to submit the exam.');
+      setSaveState(graded.saved ? 'saved' : 'unsaved');
+      toast.success(`You scored ${graded.correct} of ${graded.total_questions} (${graded.accuracy_percent}%)`);
+      if (!graded.saved) {
+        toast.error('Your score could not be saved, but your results are shown below.');
+      }
+    } catch (e) {
+      if (requestId !== submitRequestRef.current || quizId !== activeQuizIdRef.current) return;
+      // Still review the attempt locally instead of losing the student's feedback.
+      applyLocalResult(attemptQuestions, submittedAnswers);
+      toast.error('Could not save this quiz result. Showing your feedback below.');
     } finally {
-      submittingRef.current = false;
-      setSubmitting(false);
+      if (requestId === submitRequestRef.current) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
-  }, [exam, answers]);
+  };
 
-  // Auto-submit once the timer hits zero. Declared after handleSubmit so the dependency is initialized.
-  useEffect(() => {
-    if (exam && timeRemaining === 0 && !result) {
-      handleSubmit(true);
+  // Re-sends the exact attempt that is already on screen, so saving never costs
+  // the student a retake and never creates a second quiz.
+  const retrySave = async () => {
+    const attempt = attemptRef.current;
+    if (!attempt || submittingRef.current) return;
+
+    const fallbackSaveState = saveState === 'local' ? 'local' : 'unsaved';
+    const requestId = submitRequestRef.current + 1;
+    submitRequestRef.current = requestId;
+    submittingRef.current = true;
+    setSubmitting(true);
+    setSaveState('saving');
+
+    try {
+      const response = await quizService.submitResult(attempt.quizId, attempt.answers, attempt.attemptId);
+      if (
+        requestId !== submitRequestRef.current
+        || attempt.quizId !== activeQuizIdRef.current
+        || attemptRef.current !== attempt
+      ) return;
+
+      const graded = normalizeServerResult(response?.data, attempt.questions, attempt.answers);
+      if (!graded) {
+        setSaveState(fallbackSaveState);
+        toast.error('The saved result could not be read. Your feedback is still shown below.');
+        return;
+      }
+
+      setResult(graded);
+      setSaveState(graded.saved ? 'saved' : 'unsaved');
+      if (graded.saved) {
+        toast.success('Your quiz result has been saved to your progress history.');
+      } else {
+        toast.error('The server graded this quiz but could not store the result. Try again later.');
+      }
+    } catch (e) {
+      if (requestId !== submitRequestRef.current || attempt.quizId !== activeQuizIdRef.current) return;
+      setSaveState(fallbackSaveState);
+      toast.error('Could not save this result. Your feedback is still shown below.');
+    } finally {
+      if (requestId === submitRequestRef.current) {
+        submittingRef.current = false;
+        setSubmitting(false);
+      }
     }
-  }, [timeRemaining, exam, result, handleSubmit]);
+  };
 
-  const allTypes = ['multiple_choice', 'short_answer', 'structured'];
-  const difficulties = ['easy', 'medium', 'hard', 'mixed'];
+  const reviewByIndex = new Map((result?.questions || []).map((row) => [row.index, row]));
+  const totalQuestions = result?.total_questions ?? questions.length;
+  const correctCount = result?.correct ?? 0;
+  const incorrectCount = result?.incorrect ?? 0;
+  const unansweredCount = result?.unanswered ?? 0;
+  const accuracyPercent = result?.accuracy_percent ?? 0;
+  const weakTopics = result?.weak_topics || [];
+  const showWeakTopicNote = Boolean(result)
+    && weakTopics.length === 0
+    && result.has_limited_topic_evidence;
+  const canRetrySave = saveState === 'local' || saveState === 'unsaved';
+
+  const allTypes = ['multiple_choice', 'true_false', 'fill_in_blank', 'short_answer'];
+  const difficulties = ['easy', 'medium', 'hard', 'exam_level'];
   const loadingStages = [
-    { label: 'Scanning the document', progress: 20 },
-    { label: 'Selecting topics and difficulty', progress: 45 },
-    { label: 'Creating exam questions', progress: 72 },
-    { label: 'Preparing the exam interface', progress: 96 },
+    { label: 'Scanning documents', progress: 20 },
+    { label: 'Finding key ideas', progress: 45 },
+    { label: 'Drafting quiz questions', progress: 72 },
+    { label: 'Checking answers', progress: 94 },
   ];
   const currentStage = loadingStages[loadingStep] || loadingStages[0];
-  const workspaceTitle = selectedDocument?.original_filename || 'Mock examination';
+  const selectedDocument = documents.find((doc) => selectedDocs.includes(doc.id)) || null;
+  const workspaceTitle = selectedDocs.length > 1
+    ? `${selectedDocs.length} documents selected`
+    : selectedDocument?.original_filename || 'No document selected';
 
-  if (loading) {
+  const renderAnswerInput = (question, index) => {
+    const givenAnswer = answers[index] ?? '';
+    const review = reviewByIndex.get(index);
+
+    if (CHOICE_TYPES.includes(question.type) && Array.isArray(question.options)) {
+      const expectedIndex = correctOptionIndex(question);
+      return (
+        <div className="space-y-2 ml-12">
+          {question.options.map((option, optIdx) => {
+            const isSelected = givenAnswer === option;
+            const isExpected = optIdx === expectedIndex;
+            let optionClass = 'bg-white text-[#0A0A0A] hover:bg-[#FDFBF7]';
+            if (!showResults && isSelected) {
+              optionClass = 'bg-[#A2D2FF] text-[#0A0A0A] neo-shadow';
+            } else if (showResults && isExpected) {
+              optionClass = 'bg-green-200 text-[#0A0A0A]';
+            } else if (showResults && isSelected && !isExpected) {
+              optionClass = 'bg-red-200 text-[#0A0A0A]';
+            }
+
+            return (
+              <button
+                key={optIdx}
+                type="button"
+                onClick={() => {
+                  if (showResults) return;
+                  setSubmitNotice('');
+                  setAnswers((prev) => ({ ...prev, [index]: option }));
+                }}
+                disabled={showResults}
+                data-testid={`question-${index}-option-${optIdx}`}
+                className={`w-full text-left p-3 rounded-lg border-2 border-[#0A0A0A] font-medium transition-all ${optionClass}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span>{option}</span>
+                  {showResults && isExpected && <Check className="w-5 h-5 text-green-600" strokeWidth={3} />}
+                  {showResults && isSelected && !isExpected && <X className="w-5 h-5 text-red-600" strokeWidth={3} />}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      );
+    }
+
     return (
-      <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
-        <StudyWorkspace document={selectedDocument} title={workspaceTitle} subtitle="Building your exam in real time.">
-          <div className="study-workspace__section">
-            <div className="card" data-testid="mock-exam-loading-state">
-              <div className="text-center mb-4">
+      <div className="ml-12">
+        <input
+          type="text"
+          value={givenAnswer}
+          onChange={(e) => {
+            setSubmitNotice('');
+            setAnswers((prev) => ({ ...prev, [index]: e.target.value }));
+          }}
+          disabled={showResults}
+          placeholder={question.type === 'fill_in_blank' ? 'Type the missing word or phrase' : 'Type your answer'}
+          className="input-field"
+          data-testid={`question-${index}-text-input`}
+        />
+        {showResults && review && (
+          <p className="text-sm text-[#0A0A0A] mt-2">
+            <span className="font-semibold">Correct answer:</span> {review.correct_answer}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  const quizContent = (
+    <div className="study-workspace__section">
+          {generating && !quiz && (
+            <div className="quiz-loading-shell card" data-testid="quiz-loading-state">
+              <div className="quiz-loading-header">
                 <div className="quiz-badge">AI POWERED</div>
+                <div className="quiz-loader-dots" aria-label="Loading">
+                  <span />
+                  <span />
+                  <span />
+                </div>
               </div>
-              <h2 className="text-3xl font-black text-[#0A0A0A] mb-3">Preparing your mock exam</h2>
-              <p className="text-[#0A0A0A] mb-5">{currentStage.label}</p>
-              <div className="h-3 rounded-full bg-white border-2 border-[#0A0A0A] overflow-hidden">
-                <div className="h-full bg-[#FF5722]" style={{ width: `${currentStage.progress}%` }} />
+
+              <h2 className="quiz-loading-title">Crafting your quiz</h2>
+              <p className="quiz-loading-text">{currentStage.label}</p>
+
+              <div className="quiz-loading-bar">
+                <div className="quiz-loading-progress" style={{ width: `${currentStage.progress}%` }} />
+              </div>
+
+              <div className="quiz-loading-pills">
+                {loadingStages.map((stage, index) => (
+                  <span
+                    key={stage.label}
+                    className={`quiz-loading-pill ${index === loadingStep ? 'active' : ''}`}
+                  >
+                    {stage.label}
+                  </span>
+                ))}
               </div>
             </div>
+          )}
+
+          <div className="text-center mb-8">
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-[#CDB4DB] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
+              <HelpCircle className="w-8 h-8 text-[#0A0A0A]" strokeWidth={2.5} />
+            </div>
+            <h1 className="text-5xl font-black text-[#0A0A0A] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
+              Quiz Generator
+            </h1>
+            <p className="text-lg text-[#0A0A0A]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+              Test your knowledge with AI-generated quizzes
+            </p>
           </div>
-        </StudyWorkspace>
-      </div>
-    );
-  }
 
-  if (result) {
-    return (
-      <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
-        <StudyWorkspace document={selectedDocument} title="Exam results" subtitle="Review your performance, feedback, and targeted revision plan.">
-          <div className="study-workspace__section space-y-8">
-            <div className="card p-6 rounded-3xl border-2 border-[#0A0A0A] bg-[#FFFDF8]">
-              <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                <div>
-                  <p className="text-sm font-bold uppercase tracking-wide">Summary</p>
-                  <h2 className="text-4xl font-black text-[#0A0A0A]">{result.total_marks} / {result.max_marks}</h2>
+          {(!quiz || showSetup) && (
+            <div className="card mb-6" data-testid="quiz-setup-card">
+              {quiz && (
+                <div
+                  className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#0A0A0A] bg-[#FFF4D6] px-4 py-3"
+                  data-testid="quiz-replace-notice"
+                >
+                  <p className="text-sm font-semibold text-[#0A0A0A]">
+                    Your current quiz stays available until the new one is ready.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowSetup(false)}
+                    disabled={generating}
+                    aria-disabled={generating}
+                    className="btn-secondary py-2 px-4 text-sm disabled:opacity-60"
+                    data-testid="quiz-cancel-replace-btn"
+                  >
+                    Keep current quiz
+                  </button>
                 </div>
-                <div className="text-right">
-                  <p className="text-sm font-bold uppercase tracking-wide">Percentage</p>
-                  <h3 className="text-3xl font-black text-[#0A0A0A]">{result.percentage}%</h3>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid gap-6 lg:grid-cols-2">
-              <div className="card p-5">
-                <h3 className="text-2xl font-black text-[#0A0A0A] mb-4">Performance by topic</h3>
-                {Object.entries(result.performance_by_topic || {}).map(([topic, item]) => (
-                  <div key={topic} className="mb-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="font-semibold text-[#0A0A0A]">{topic}</span>
-                      <span className="text-sm text-[#0A0A0A]">{item.score} / {item.max}</span>
-                    </div>
-                    <div className="h-3 rounded-full bg-white border-2 border-[#0A0A0A] overflow-hidden">
-                      <div className="h-full bg-[#A2D2FF]" style={{ width: `${item.percentage}%` }} />
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="card p-5">
-                <h3 className="text-2xl font-black text-[#0A0A0A] mb-4">Revision priorities</h3>
-                <ul className="space-y-3">
-                  {(result.recommendations || []).map((item, index) => (
-                    <li key={index} className="flex gap-3 text-[#0A0A0A]">
-                      <span className="mt-1 h-2.5 w-2.5 rounded-full bg-[#FF5722]" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </div>
-
-            <div className="card p-5">
-              <h3 className="text-2xl font-black text-[#0A0A0A] mb-4">Question-by-question feedback</h3>
-              <div className="space-y-5">
-                {result.question_results?.map((question, index) => (
-                  <div key={question.id || index} className="rounded-2xl border-2 border-[#0A0A0A] bg-[#FDFBF7] p-4">
-                    <div className="flex items-center justify-between mb-2">
-                      <h4 className="font-bold text-[#0A0A0A]">Question {index + 1}</h4>
-                      <span className="badge badge-butter">{question.awarded_marks} / {question.marks}</span>
-                    </div>
-                    <p className="text-[#0A0A0A] mb-2">{question.feedback}</p>
-                    <p className="text-sm text-[#0A0A0A] mb-2"><strong>Model answer:</strong> {question.model_answer}</p>
-                    {question.misconceptions?.length > 0 && (
-                      <p className="text-sm text-[#0A0A0A] mb-2"><strong>Misconceptions:</strong> {question.misconceptions.join(' ')}</p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="card p-5">
-              <h3 className="text-2xl font-black text-[#0A0A0A] mb-4">Previous attempts</h3>
-              {previousAttempts.length > 0 ? (
-                <div className="space-y-3">
-                  {previousAttempts.slice(-3).reverse().map((attempt, index) => (
-                    <div key={`${attempt.exam_id}-${index}`} className="flex items-center justify-between rounded-xl border-2 border-[#0A0A0A] bg-white p-3">
-                      <span className="font-semibold text-[#0A0A0A]">Attempt {index + 1}</span>
-                      <span className="text-[#0A0A0A]">{attempt.percentage}%</span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[#0A0A0A]">No previous attempts yet. Your first attempt is now recorded.</p>
               )}
-            </div>
-          </div>
-        </StudyWorkspace>
-      </div>
-    );
-  }
-
-  if (!exam) {
-    return (
-      <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
-        <StudyWorkspace document={selectedDocument} title={workspaceTitle} subtitle="Create a realistic mock exam from your study material.">
-          <div className="study-workspace__section">
-            <div className="text-center mb-8">
-              <div className="inline-flex items-center justify-center w-16 h-16 bg-[#CDB4DB] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
-                <HelpCircle className="w-8 h-8 text-[#0A0A0A]" strokeWidth={2.5} />
-              </div>
-              <h1 className="text-5xl font-black text-[#0A0A0A] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
-                Mock Examination
-              </h1>
-              <p className="text-lg text-[#0A0A0A]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-                Build a timed exam with AI-marked feedback.
-              </p>
-            </div>
-
-            <div className="card p-6">
               <div className="space-y-6">
                 <div>
-                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Select document</label>
-                  <div className="grid gap-3 md:grid-cols-2">
+                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                    Select Documents
+                  </label>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     {documents.map((doc) => (
                       <button
                         key={doc.id}
                         onClick={() => toggleDoc(doc.id)}
-                        className={`p-4 rounded-xl border-2 border-[#0A0A0A] font-semibold text-left transition-all ${selectedDocs.includes(doc.id) ? 'bg-[#A2D2FF] neo-shadow' : 'bg-white'}`}
+                        data-testid={`doc-select-${doc.id}`}
+                        className={`p-4 rounded-xl border-2 border-[#0A0A0A] font-semibold text-left transition-all truncate ${
+                          selectedDocs.includes(doc.id)
+                            ? 'bg-[#A2D2FF] text-[#0A0A0A] neo-shadow'
+                            : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                        }`}
                       >
                         {doc.original_filename}
                       </button>
@@ -401,172 +781,369 @@ const Quiz = () => {
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Topic or chapter focus</label>
-                  <div className="flex gap-3">
-                    <input value={topicInput} onChange={(e) => setTopicInput(e.target.value)} placeholder="e.g. Photosynthesis, Cell structure" className="input-field flex-1" />
-                    <button onClick={addTopic} className="btn-secondary px-4">Add</button>
-                  </div>
-                  <div className="flex flex-wrap gap-2 mt-3">
-                    {topicSelection.length === 0 ? (
-                      <span className="text-sm text-[#0A0A0A] opacity-70">No specific topics selected — the full document will be used.</span>
-                    ) : (
-                      topicSelection.map((topic) => (
-                        <button key={topic} onClick={() => removeTopic(topic)} className="badge badge-butter cursor-pointer">
-                          {topic} ×
-                        </button>
-                      ))
-                    )}
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Question types</label>
-                  <div className="grid gap-3 md:grid-cols-3">
+                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                    Question Types
+                  </label>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                     {allTypes.map((type) => (
                       <button
                         key={type}
                         onClick={() => toggleQuestionType(type)}
-                        className={`py-3 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold ${questionTypes.includes(type) ? 'bg-[#FFC857] neo-shadow' : 'bg-white'}`}
+                        data-testid={`type-${type}-btn`}
+                        className={`py-3 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold text-xs transition-all ${
+                          questionTypes.includes(type)
+                            ? 'bg-[#CDB4DB] text-[#0A0A0A] neo-shadow'
+                            : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                        }`}
                       >
-                        {getTypeLabel(type)}
+                        {type.replace('_', ' ').toUpperCase()}
                       </button>
                     ))}
                   </div>
                 </div>
 
-                <div className="grid gap-6 md:grid-cols-3">
+                <div>
+                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Topic (optional)</label>
+                  <input
+                    type="text"
+                    value={topicInput}
+                    onChange={(e) => setTopicInput(e.target.value)}
+                    maxLength={120}
+                    className="input-field"
+                    placeholder="Focus the quiz on a topic, e.g. photosynthesis"
+                    data-testid="quiz-topic-input"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-6">
                   <div>
                     <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Difficulty</label>
-                    <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} className="input-field">
-                      {difficulties.map((item) => (
-                        <option key={item} value={item}>{item}</option>
+                    <div className="grid grid-cols-2 gap-2">
+                      {difficulties.map((diff) => (
+                        <button
+                          key={diff}
+                          onClick={() => setDifficulty(diff)}
+                          data-testid={`difficulty-${diff}-btn`}
+                          className={`py-2 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold text-xs transition-all ${
+                            difficulty === diff
+                              ? 'bg-[#FFC857] text-[#0A0A0A] neo-shadow'
+                              : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                          }`}
+                        >
+                          {diff.toUpperCase()}
+                        </button>
                       ))}
-                    </select>
+                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Questions</label>
-                    <input type="number" min="3" max="20" value={numQuestions} onChange={(e) => setNumQuestions(Math.max(3, Math.min(20, Number(e.target.value) || 3)))} className="input-field" />
+                    <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                      Number of Questions
+                    </label>
+                    <input
+                      type="number"
+                      value={numQuestions}
+                      onChange={(e) => setNumQuestions(parseInt(e.target.value, 10) || 8)}
+                      min="3"
+                      max="8"
+                      className="input-field"
+                      data-testid="num-questions-input"
+                    />
+                    <p className="text-xs text-[#0A0A0A]/70 mt-2">3 to 8 questions per quiz.</p>
                   </div>
-
-                  <div>
-                    <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Duration</label>
-                    <input type="number" min="15" max="180" value={durationMinutes} onChange={(e) => setDurationMinutes(Math.max(15, Math.min(180, Number(e.target.value) || 15)))} className="input-field" />
-                  </div>
                 </div>
 
-                <button onClick={generateExam} className="btn-primary w-full py-3">Generate mock examination</button>
-              </div>
-            </div>
-          </div>
-        </StudyWorkspace>
-      </div>
-    );
-  }
-
-  return (
-    <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
-      <StudyWorkspace document={selectedDocument} title={exam.document_name || workspaceTitle} subtitle="Answer all questions, flag items for review, and submit when ready.">
-        <div className="study-workspace__section space-y-6">
-          <div className="card p-4">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-              <div>
-                <p className="text-sm font-bold uppercase tracking-wide text-[#0A0A0A]">Exam</p>
-                <h2 className="text-2xl font-black text-[#0A0A0A]">{exam.document_name}</h2>
-              </div>
-              <div className="flex items-center gap-3">
-                <div className="inline-flex items-center gap-2 badge badge-butter">
-                  <Clock3 className="w-4 h-4" />
-                  {formatTime(timeRemaining)}
-                </div>
-                <button onClick={() => handleSubmit(false)} disabled={submitting} className="btn-primary flex items-center gap-2">
-                  <Send className="w-4 h-4" />
-                  {submitting ? 'Submitting...' : 'Submit Exam'}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="grid gap-6 xl:grid-cols-[250px_minmax(0,1fr)]">
-            <div className="card p-4">
-              <h3 className="font-black text-[#0A0A0A] mb-4">Question navigation</h3>
-              <div className="grid grid-cols-5 gap-2">
-                {exam.questions.map((question, index) => {
-                  const selected = answers[question.id] !== undefined || answers[String(index)] !== undefined;
-                  const flagged = reviewQuestions[question.id];
-                  return (
-                    <button
-                      key={question.id}
-                      onClick={() => setCurrentQuestionIndex(index)}
-                      className={`relative rounded-xl border-2 border-[#0A0A0A] h-10 font-bold ${
-                        index === currentQuestionIndex ? 'bg-[#FF5722] text-white' : selected ? 'bg-[#A2D2FF]' : 'bg-white'
-                      }`}
-                    >
-                      {index + 1}
-                      {flagged && <Flag className="absolute -top-1 -right-1 w-3 h-3 text-red-600" />}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="card p-5">
-              <div className="flex items-center justify-between mb-5">
-                <div>
-                  <p className="text-sm font-bold uppercase tracking-wide text-[#0A0A0A]">Question {currentQuestionIndex + 1}</p>
-                  <p className="text-sm text-[#0A0A0A] opacity-75">{getTypeLabel(currentQuestion?.type)} • {currentQuestion?.marks || 0} marks</p>
-                </div>
                 <button
-                  onClick={() => toggleReview(currentQuestion.id)}
-                  className={`btn-secondary px-3 py-2 text-sm ${reviewQuestions[currentQuestion.id] ? 'bg-[#FFC857]' : ''}`}
+                  type="button"
+                  onClick={generateQuiz}
+                  disabled={generating}
+                  aria-busy={generating}
+                  className="btn-primary w-full disabled:opacity-60"
+                  data-testid="generate-quiz-btn"
                 >
-                  {reviewQuestions[currentQuestion.id] ? 'Marked for review' : 'Mark for review'}
+                  {generating
+                    ? quiz
+                      ? 'Generating New Quiz...'
+                      : 'Generating Quiz...'
+                    : quiz
+                      ? 'Generate Replacement Quiz'
+                      : 'Generate Quiz'}
                 </button>
+                {generating && quiz && (
+                  <p className="text-sm text-[#0A0A0A]/70" data-testid="quiz-replace-loading">
+                    Creating a new quiz. Your current quiz and results stay here until it is ready.
+                    You can cancel once this request finishes.
+                  </p>
+                )}
               </div>
+            </div>
+          )}
 
-              <h3 className="text-2xl font-black text-[#0A0A0A] mb-4">{currentQuestion?.question}</h3>
+          {quiz && (
+            <div className="space-y-6">
+              {showResults && result && (
+                <div className="card" data-testid={QUIZ.resultSummary}>
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.2em] text-[#0A0A0A]/70">Your result</p>
+                      <h2 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                        {correctCount} of {totalQuestions} correct
+                      </h2>
+                    </div>
+                    <span className="badge badge-butter" data-testid={QUIZ.accuracyValue}>
+                      {accuracyPercent}% ACCURACY
+                    </span>
+                  </div>
 
-              {currentQuestion?.type === 'multiple_choice' && currentQuestion.options && (
-                <div className="space-y-3">
-                  {currentQuestion.options.map((option, optionIndex) => {
-                    const selectedValue = answers[currentQuestion.id] ?? answers[String(currentQuestionIndex)] ?? '';
-                    const isSelected = String(selectedValue) === String(option);
+                  <div className="h-3 bg-[#F2E8CF] border-2 border-[#0A0A0A] rounded-full overflow-hidden">
+                    <div className="h-full bg-[#3BB273]" style={{ width: `${Math.min(100, accuracyPercent)}%` }} />
+                  </div>
+
+                  <div
+                    className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-semibold text-[#0A0A0A]"
+                    data-testid={QUIZ.answerBreakdown}
+                  >
+                    <span>{correctCount} correct</span>
+                    <span>{incorrectCount} incorrect</span>
+                    <span>{unansweredCount} unanswered</span>
+                  </div>
+                  {unansweredCount > 0 && (
+                    <p className="text-xs text-[#0A0A0A]/70 mt-1">
+                      Unanswered questions are counted as incorrect.
+                    </p>
+                  )}
+
+                  {weakTopics.length > 0 && (
+                    <div className="mt-5" data-testid={QUIZ.weakTopics}>
+                      <div className="flex items-center gap-2 mb-2">
+                        <AlertTriangle className="w-4 h-4 text-[#FF5722]" strokeWidth={2.5} />
+                        <p className="text-xs uppercase tracking-[0.15em] text-[#0A0A0A]/70">Topics to revise</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {weakTopics.map((topic) => (
+                          <span key={topic.topic} className="badge badge-peach">
+                            {topic.topic} · {topic.accuracy_percent}%
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {showWeakTopicNote && (
+                    <p className="text-xs text-[#0A0A0A]/70 mt-5" data-testid={QUIZ.weakTopicsNote}>
+                      This quiz has too few questions per topic to judge your strengths, so no
+                      topics are flagged yet.
+                    </p>
+                  )}
+
+                  <div className="mt-5 border-t-2 border-[#0A0A0A]/10 pt-4">
+                    {saveState === 'saved' && (
+                      <p className="text-sm text-[#0A0A0A]" data-testid={QUIZ.saveStatus}>
+                        Saved to your progress history.
+                      </p>
+                    )}
+
+                    {(saveState === 'unsaved' || saveState === 'local' || saveState === 'saving') && (
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                        <p className="text-sm text-[#0A0A0A]" data-testid={QUIZ.saveStatus}>
+                          {saveState === 'saving'
+                            ? 'Saving your result...'
+                            : saveState === 'local'
+                              ? 'These results were checked in your browser because the server could not grade this attempt. They are not in your progress history yet.'
+                              : 'Your results are shown above, but this attempt is not in your progress history yet.'}
+                        </p>
+                        {(canRetrySave || saveState === 'saving') && (
+                          <button
+                            type="button"
+                            onClick={retrySave}
+                            disabled={submitting}
+                            aria-busy={submitting}
+                            className="btn-secondary py-2 px-4 text-sm disabled:opacity-60"
+                            data-testid={QUIZ.retrySave}
+                          >
+                            {submitting ? 'Saving...' : 'Retry Saving Results'}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              <div className="card" data-testid="quiz-card">
+                <div className="flex items-center justify-between mb-6">
+                  <h2 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                    Quiz Questions
+                  </h2>
+                  <span className="badge badge-butter">{questions.length} QUESTIONS</span>
+                </div>
+
+                <div className="space-y-6">
+                  {questions.map((q, idx) => {
+                    const review = reviewByIndex.get(idx);
                     return (
-                      <button
-                        key={option}
-                        onClick={() => {
-                          handleAnswerChange(currentQuestion.id, option);
-                          setAnswers((prev) => ({ ...prev, [currentQuestion.id]: option }));
-                        }}
-                        className={`w-full text-left p-4 rounded-xl border-2 border-[#0A0A0A] ${isSelected ? 'bg-[#A2D2FF] neo-shadow' : 'bg-white'}`}
-                      >
-                        <span className="font-semibold">{String.fromCharCode(65 + optionIndex)}.</span> {option}
-                      </button>
+                      <div key={idx} className="p-6 bg-[#FDFBF7] rounded-xl border-2 border-[#0A0A0A]" data-testid={`question-${idx}`}>
+                        <div className="flex items-start gap-4 mb-4">
+                          <span className="flex-shrink-0 w-8 h-8 bg-[#FF5722] rounded-lg flex items-center justify-center text-[#FDFBF7] font-bold border-2 border-[#0A0A0A]">
+                            {idx + 1}
+                          </span>
+                          <div className="flex-1">
+                            <p className="font-semibold text-[#0A0A0A]">{q.question}</p>
+                            <div className="flex flex-wrap items-center gap-2 mt-2">
+                              {q.topic && <span className="badge badge-mint">{q.topic}</span>}
+                              <span className="text-xs uppercase tracking-[0.1em] text-[#0A0A0A]/60">
+                                {String(q.type || '').replace('_', ' ')}
+                              </span>
+                            </div>
+                          </div>
+                          {showResults && review && (
+                            review.is_correct
+                              ? <Check className="w-6 h-6 text-green-600 flex-shrink-0" strokeWidth={3} />
+                              : <X className="w-6 h-6 text-red-600 flex-shrink-0" strokeWidth={3} />
+                          )}
+                        </div>
+
+                        {renderAnswerInput(q, idx)}
+
+                        {showResults && q.explanation && (
+                          <div className="mt-4 ml-12 p-4 bg-white rounded-lg border-2 border-[#0A0A0A]">
+                            <p className="text-sm font-semibold text-[#0A0A0A] mb-1">Explanation:</p>
+                            <p className="text-sm text-[#0A0A0A]">{q.explanation}</p>
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
-              )}
+              </div>
 
-              {(currentQuestion?.type === 'short_answer' || currentQuestion?.type === 'structured') && (
-                <textarea
-                  value={answers[currentQuestion.id] || ''}
-                  onChange={(e) => handleAnswerChange(currentQuestion.id, e.target.value)}
-                  className="input-field min-h-[180px]"
-                  placeholder="Write your answer here..."
-                />
-              )}
+              <div className="flex flex-wrap gap-4">
+                {showResults && (
+                  <button
+                    type="button"
+                    onClick={retryQuiz}
+                    disabled={submitting}
+                    className="btn-primary flex-1 py-3 disabled:opacity-60"
+                    data-testid="retry-quiz-btn"
+                  >
+                    Retry This Quiz
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={requestNewQuiz}
+                  disabled={submitting}
+                  aria-disabled={submitting}
+                  className="btn-secondary flex-1 disabled:opacity-60"
+                  data-testid="new-quiz-btn"
+                >
+                  Generate New Quiz
+                </button>
+                {!showResults && (
+                  <button
+                    type="button"
+                    onClick={submitQuiz}
+                    disabled={submitting || generating}
+                    aria-busy={submitting}
+                    className="btn-primary flex-1 disabled:opacity-60"
+                    data-testid="submit-quiz-btn"
+                  >
+                    {submitting ? 'Checking answers...' : 'Submit Quiz'}
+                  </button>
+                )}
+              </div>
 
-              <div className="flex flex-wrap gap-3 mt-6">
-                <button onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))} disabled={currentQuestionIndex === 0} className="btn-secondary flex items-center gap-2 disabled:opacity-50">
-                  <ChevronLeft className="w-4 h-4" /> Previous
-                </button>
-                <button onClick={() => setCurrentQuestionIndex((prev) => Math.min(exam.questions.length - 1, prev + 1))} disabled={currentQuestionIndex === exam.questions.length - 1} className="btn-primary flex items-center gap-2 disabled:opacity-50">
-                  Next <ChevronRight className="w-4 h-4" />
-                </button>
+              {submitNotice && !showResults && (
+                <p className="text-sm font-semibold text-[#0A0A0A]" role="status" data-testid={QUIZ.submitNotice}>
+                  {submitNotice}
+                </p>
+              )}
+            </div>
+          )}
+
+          {previousAttempts.length > 0 && !showResults && (
+            <div className="card" data-testid="quiz-previous-attempts">
+              <h3 className="text-lg font-black text-[#0A0A0A] mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Previous quiz attempts</h3>
+              <ul className="space-y-2">
+                {previousAttempts.map((attempt) => (
+                  <li key={attempt.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                    <span className="text-sm">
+                      {attempt.document_name || 'Quiz'} · {attempt.correct ?? 0}/{attempt.total_questions ?? 0} · {attempt.accuracy_percent ?? 0}%
+                    </span>
+                    <button
+                      type="button"
+                      className="btn-secondary py-1 px-3 text-xs"
+                      onClick={() => reviewPreviousAttempt(attempt.id)}
+                      disabled={loadingAttempt}
+                      data-testid={`review-quiz-attempt-${attempt.id}`}
+                    >
+                      {loadingAttempt ? 'Loading...' : 'Review'}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {confirmReplaceOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0A0A]/50 px-4"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="quiz-replace-title"
+              aria-describedby="quiz-replace-description"
+              data-testid="quiz-replace-dialog"
+            >
+              <div className="card w-full max-w-md">
+                <h2
+                  id="quiz-replace-title"
+                  className="text-2xl font-black text-[#0A0A0A] mb-3"
+                  style={{ fontFamily: 'Outfit, sans-serif' }}
+                >
+                  Replace this quiz?
+                </h2>
+                <p id="quiz-replace-description" className="text-[#0A0A0A]/80">
+                  Your current quiz, answers and results stay exactly as they are unless a new quiz
+                  generates successfully. Nothing is replaced when a request fails.
+                </p>
+                <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReplaceOpen(false)}
+                    className="btn-secondary flex-1"
+                    data-testid="quiz-replace-cancel-btn"
+                  >
+                    Keep current quiz
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmReplaceOpen(false);
+                      setShowSetup(true);
+                    }}
+                    className="btn-primary flex-1"
+                    data-testid="quiz-replace-confirm-btn"
+                  >
+                    Continue
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
+          )}
+    </div>
+  );
+
+  if (embedded) return quizContent;
+
+  return (
+    <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
+      <StudyWorkspace
+        document={selectedDocument}
+        title={workspaceTitle}
+        subtitle="Keep the source material visible while you build and answer your quiz."
+        sessionType="Quiz practice"
+      >
+        {quizContent}
       </StudyWorkspace>
     </div>
   );

@@ -6,9 +6,9 @@ import { toast } from 'sonner';
 import StudyWorkspace from '../components/StudyWorkspace';
 import { BACKEND_BASE_URL } from '../config/backend';
 
-const Tutor = () => {
+const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
   const [searchParams] = useSearchParams();
-  const docId = searchParams.get('doc');
+  const docId = fixedDocumentId || searchParams.get('doc');
   const questionParam = searchParams.get('question');
   const [documents, setDocuments] = useState([]);
   const [selectedDoc, setSelectedDoc] = useState(docId || '');
@@ -119,14 +119,8 @@ const Tutor = () => {
 
   const selectedDocument = documents.find((doc) => doc.id === selectedDoc) || null;
 
-  return (
-    <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
-      <StudyWorkspace
-        document={selectedDocument}
-        title={selectedDocument ? selectedDocument.original_filename : 'No document selected'}
-        subtitle="Study with the source material visible while you ask the tutor questions."
-      >
-        <div className="study-workspace__section">
+  const tutorContent = (
+    <div className="study-workspace__section">
           <div className="text-center mb-8">
             <div className="inline-flex items-center justify-center w-16 h-16 bg-[#FF5722] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
               <Brain className="w-8 h-8 text-[#FDFBF7]" strokeWidth={2.5} />
@@ -144,7 +138,8 @@ const Tutor = () => {
               <label className="block text-sm font-bold text-[#0A0A0A] mb-2 uppercase tracking-wide">Document</label>
               <select
                 value={selectedDoc}
-                onChange={(e) => setSelectedDoc(e.target.value)}
+                onChange={(e) => { if (!embedded) setSelectedDoc(e.target.value); }}
+                disabled={embedded}
                 className="input-field"
                 data-testid="select-document"
               >
@@ -238,7 +233,20 @@ const Tutor = () => {
               )}
             </button>
           </div>
-        </div>
+    </div>
+  );
+
+  if (embedded) return tutorContent;
+
+  return (
+    <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
+      <StudyWorkspace
+        document={selectedDocument}
+        title={selectedDocument ? selectedDocument.original_filename : 'No document selected'}
+        subtitle="Study with the source material visible while you ask the tutor questions."
+        sessionType="AI tutor session"
+      >
+        {tutorContent}
       </StudyWorkspace>
     </div>
   );

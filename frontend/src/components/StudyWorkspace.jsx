@@ -1,11 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ChevronDown, ChevronUp, FileText, ZoomIn, ZoomOut } from 'lucide-react';
+import { ChevronDown, ChevronUp, FileText, Timer, ZoomIn, ZoomOut } from 'lucide-react';
 import { documentService } from '../services/api';
+import useStudySessionTracker from '../hooks/useStudySessionTracker';
+import { PROGRESS } from '../constants/testIds';
 
-const StudyWorkspace = ({ document, title, subtitle, children }) => {
+const StudyWorkspace = ({ document, title, subtitle, sessionType = 'study', children }) => {
   const [mobileOpen, setMobileOpen] = useState(true);
   const [zoomLevel, setZoomLevel] = useState(100);
   const [pdfUrl, setPdfUrl] = useState(null);
+  const [fetchedText, setFetchedText] = useState('');
+  // Study time spent here is logged as a study session, which feeds the streak,
+  // daily goal and weekly activity shown on the dashboard.
+  const { bufferedMinutes, isRecording } = useStudySessionTracker({ sessionType });
 
   const mimeType = typeof document?.content_type === 'string' ? document.content_type.toLowerCase() : '';
   const fileName = typeof document?.original_filename === 'string' ? document.original_filename.toLowerCase() : '';
@@ -45,6 +51,25 @@ const StudyWorkspace = ({ document, title, subtitle, children }) => {
     };
   }, [document?.id, isPdf]);
 
+  // The document metadata endpoint omits the extracted text, so a text document
+  // would otherwise show no preview. Read the stored file once for this panel.
+  useEffect(() => {
+    if (!document?.id || isPdf) {
+      setFetchedText('');
+      return undefined;
+    }
+    if (document.extracted_text || document.summary) {
+      setFetchedText('');
+      return undefined;
+    }
+    let active = true;
+    documentService.getFile(document.id)
+      .then(({ data }) => data.text())
+      .then((text) => { if (active) setFetchedText(text || ''); })
+      .catch(() => { if (active) setFetchedText(''); });
+    return () => { active = false; };
+  }, [document?.id, document?.extracted_text, document?.summary, isPdf]);
+
   const preview = useMemo(() => {
     if (!document) {
       return 'Select a document to keep it visible while you study, quiz, and ask the tutor questions.';
@@ -54,14 +79,14 @@ const StudyWorkspace = ({ document, title, subtitle, children }) => {
       return '';
     }
 
-    const sourceText = document.extracted_text || document.summary || '';
+    const sourceText = document.extracted_text || document.summary || fetchedText;
     if (!sourceText) {
       return 'This document is ready for study mode.';
     }
 
     const compactText = sourceText.replace(/\s+/g, ' ').trim();
     return compactText.length > 1800 ? `${compactText.slice(0, 1800)}...` : compactText;
-  }, [document, isPdf]);
+  }, [document, isPdf, fetchedText]);
 
   const pdfFrameStyle = {
     width: `${zoomLevel}%`,
@@ -128,11 +153,20 @@ const StudyWorkspace = ({ document, title, subtitle, children }) => {
           </div>
         )}
 
-        {document && (
-          <div className="study-workspace__footer">
-            <span className="badge badge-mint">Ready to study</span>
-          </div>
-        )}
+        <div className="study-workspace__footer">
+          {document && <span className="badge badge-mint">Ready to study</span>}
+          {isRecording && (
+            <span
+              className="badge badge-peach"
+              data-testid={PROGRESS.trackingBadge}
+              title="Study time is recorded automatically while you are active on this page"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}
+            >
+              <Timer size={12} strokeWidth={2.5} />
+              {bufferedMinutes > 0 ? ` Recording \u00b7 ${bufferedMinutes}m` : ' Recording study time'}
+            </span>
+          )}
+        </div>
       </aside>
 
       <div className="study-workspace__content">

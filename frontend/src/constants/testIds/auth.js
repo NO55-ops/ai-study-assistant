@@ -31,3 +31,16 @@ export const REGISTER = {
 export const LOGOUT = {
 	button: 'logout-button',
 };
+
+export const FORGOT_PASSWORD = {
+	emailInput: 'forgot-password-email-input',
+	submitButton: 'forgot-password-submit-button',
+	backToLoginLink: 'forgot-password-back-to-login-link',
+};
+
+export const RESET_PASSWORD = {
+	passwordInput: 'reset-password-input',
+	passwordConfirmInput: 'reset-password-confirm-input',
+	submitButton: 'reset-password-submit-button',
+	loginLink: 'reset-password-login-link',
+};
