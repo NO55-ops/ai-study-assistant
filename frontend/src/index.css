@@ -5,14 +5,14 @@
 @tailwind utilities;
 
 :root {
-    --bg-main: #FDFBF7;
+    --bg-main: #FFFFFF;
     --bg-surface: #FFFFFF;
     --text-main: #0A0A0A;
-    --border-main: #0A0A0A;
-    --shadow-color: #0A0A0A;
-    --muted-bg: #FDFBF7;
-    --accent: #FF5722;
-    --accent-hover: #E64A19;
+    --border-main: #E5E5E5;
+    --shadow-color: #000000;
+    --muted-bg: #FFFFFF;
+    --accent: #B7F23D;
+    --accent-hover: #A1D92B;
     --font-scale: 1;
 }
 
