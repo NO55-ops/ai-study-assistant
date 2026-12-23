@@ -79,12 +79,17 @@ const Settings = () => {
     }
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     resetTheme();
     const resetPrefs = { ...DEFAULT_STUDY_PREFS };
     setStudyPrefs(resetPrefs);
     localStorage.setItem(STUDY_PREFS_KEY, JSON.stringify(resetPrefs));
-    toast.success('Appearance and study preferences reset');
+    try {
+      await progressService.setDailyGoal(DEFAULT_STUDY_PREFS.dailyGoalMinutes);
+      toast.success('Appearance and study preferences reset');
+    } catch {
+      toast.error('Appearance reset; account daily goal could not be updated');
+    }
   };
 
   return (
