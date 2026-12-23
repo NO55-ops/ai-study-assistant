@@ -190,3 +190,44 @@ body:has([data-testid="navbar"]) { padding-left: 80px; }
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+
+/* Dashboard hierarchy: greeting first, one clear focal point, supporting metrics second. */
+[data-testid="dashboard-root"] > div { max-width: 1320px; padding-top: 54px; }
+[data-testid="dashboard-root"] > div > div:first-child { margin-bottom: 38px; }
+[data-testid="dashboard-root"] > div > div:first-child h1 {
+  max-width: 780px; font-size: clamp(2.35rem, 4.4vw, 3.5rem) !important;
+  line-height: 1.08; letter-spacing: -.055em; color: var(--text-main) !important;
+}
+[data-testid="dashboard-root"] > div > div:first-child p { color: color-mix(in srgb, var(--text-main) 68%, transparent) !important; font-size: 1.05rem; }
+[data-testid="dashboard-root"] .card { border-radius: var(--ui-radius-outer); }
+[data-testid="dashboard-root"] [class*="FF5722"],
+[data-testid="dashboard-root"] [class*="FF865E"],
+[data-testid="dashboard-root"] [class*="FFC857"],
+[data-testid="dashboard-root"] [class*="CDB4DB"],
+[data-testid="dashboard-root"] [class*="A2D2FF"] {
+  background-color: color-mix(in srgb, var(--accent) 13%, var(--bg-surface)) !important;
+  color: var(--accent) !important;
+  border-color: var(--border-main) !important;
+}
+[data-testid="dashboard-root"] [class*="text-\\[\\#0A0A0A\\]"] { color: var(--text-main) !important; }
+[data-testid="dashboard-root"] [class*="border-\\[\\#0A0A0A\\]"] { border-color: var(--border-main) !important; }
+[data-testid="dashboard-root"] [class*="bg-\\[\\#FDFBF7\\]"] { background: var(--bg-surface) !important; }
+[data-testid="dashboard-root"] [class*="bg-\\[\\#F2E8CF\\]"] { background: var(--muted-bg) !important; border-color: var(--border-main) !important; }
+[data-testid="dashboard-root"] .btn-primary, [data-testid="dashboard-root"] a[class*="bg-"] { border-radius: var(--ui-radius-inner); }
+[data-theme="dark"] .card {
+  background: var(--bg-surface) !important; color: var(--text-main) !important;
+  border-color: var(--border-main) !important; box-shadow: var(--ui-shadow) !important;
+}
+[data-theme="dark"] .btn-primary, [data-theme="dark"] .btn-secondary {
+  box-shadow: none !important; border-color: var(--border-main) !important;
+}
+[data-theme="dark"] .input-field {
+  background: var(--bg-surface) !important; color: var(--text-main) !important;
+  border-color: var(--border-main) !important; box-shadow: none !important;
+}
+[data-theme="dark"] .quiz-loading-shell { background: var(--bg-surface) !important; }
+@media (max-width: 767px) {
+  [data-testid="dashboard-root"] > div { padding-top: 30px; }
+  [data-testid="dashboard-root"] > div > div:first-child h1 { font-size: 2.35rem !important; }
+}
