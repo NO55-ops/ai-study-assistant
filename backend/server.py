@@ -2846,8 +2846,8 @@ def _verify_storage_bucket(client: Any) -> None:
 def ensure_storage_bucket() -> bool:
     """Create the private bucket once per process, then verify it before use.
 
-    Ready is set only after ``get_bucket`` confirms the bucket exists and is
-    private. Any other outcome raises ``StorageConfigurationError`` and leaves
+    Ready is set only after the Storage REST API confirms the bucket exists
+    and is private. Any other outcome raises ``StorageConfigurationError`` and leaves
     the flag unset, so the next upload retries instead of failing forever.
     """
     global _STORAGE_BUCKET_READY
