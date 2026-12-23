@@ -231,3 +231,12 @@ body:has([data-testid="navbar"]) { padding-left: 80px; }
   [data-testid="dashboard-root"] > div { padding-top: 30px; }
   [data-testid="dashboard-root"] > div > div:first-child h1 { font-size: 2.35rem !important; }
 }
+
+/* Keep visual language consistent on legacy screens too. */
+[class*="bg-gradient-to-"] { background-image: none !important; }
+[style*="linear-gradient"] { background-image: none !important; }
+[data-theme="dark"] .study-workspace__sidebar,
+[data-theme="dark"] .study-workspace__pdf-panel { background: var(--bg-surface) !important; border-color: var(--border-main) !important; box-shadow: var(--ui-shadow) !important; }
+[data-theme="dark"] .study-workspace__preview,
+[data-theme="dark"] .study-workspace__pdf-toolbar,
+[data-theme="dark"] .study-workspace__pdf-scroll { background: var(--muted-bg) !important; color: var(--text-main) !important; }
