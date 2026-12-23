@@ -1,226 +1,249 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React from 'react';
 import { useTheme, ACCENT_COLORS, BACKGROUNDS, FONT_SIZES } from '../context/ThemeContext';
-import { useAuth } from '../context/AuthContext';
-import { progressService } from '../services/api';
-import {
-  Settings as SettingsIcon, Sun, Moon, Palette, Type, Zap, RotateCcw,
-  Check, Clock3, Target, ShieldCheck, ArrowUpRight, Leaf, Monitor,
-} from 'lucide-react';
+import { Settings as SettingsIcon, Sun, Moon, Palette, Type, Zap, RotateCcw, Check } from 'lucide-react';
 import { toast } from 'sonner';
-
-const STUDY_PREFS_KEY = 'studyai_study_preferences';
-const DEFAULT_STUDY_PREFS = { sessionMinutes: 45, breakMinutes: 10, dailyGoalMinutes: 60 };
-
-const SectionHeading = ({ icon: Icon, eyebrow, title, description }) => (
-  <div className="settings-section-heading">
-    <div className="settings-section-icon"><Icon size={19} strokeWidth={1.9} /></div>
-    <div>
-      <p className="settings-eyebrow">{eyebrow}</p>
-      <h2>{title}</h2>
-      <p>{description}</p>
-    </div>
-  </div>
-);
-
-const ChoiceButton = ({ selected, onClick, children, className = '' }) => (
-  <button type="button" className={`settings-choice ${selected ? 'is-selected' : ''} ${className}`}
-    aria-pressed={selected} onClick={onClick}>
-    {children}
-    {selected && <Check size={16} aria-hidden="true" />}
-  </button>
-);
 
 const Settings = () => {
   const { theme, updateTheme, resetTheme } = useTheme();
-  const { user } = useAuth();
-  const [studyPrefs, setStudyPrefs] = useState(() => {
-    try {
-      return { ...DEFAULT_STUDY_PREFS, ...JSON.parse(localStorage.getItem(STUDY_PREFS_KEY) || '{}') };
-    } catch {
-      return DEFAULT_STUDY_PREFS;
-    }
-  });
-  const [goalSaving, setGoalSaving] = useState(false);
-  const [goalLoaded, setGoalLoaded] = useState(false);
 
-  useEffect(() => {
-    let active = true;
-    progressService.getSummary().then(({ data }) => {
-      const goal = Number(data?.daily_goal?.goal_minutes);
-      if (active && Number.isFinite(goal) && goal > 0) {
-        setStudyPrefs((current) => ({ ...current, dailyGoalMinutes: goal }));
-      }
-    }).catch(() => {
-      // Keep the locally saved preference available if the progress endpoint is offline.
-    }).finally(() => {
-      if (active) setGoalLoaded(true);
-    });
-    return () => { active = false; };
-  }, []);
-
-  const updateStudyPref = (key, value) => {
-    setStudyPrefs((current) => {
-      const next = { ...current, [key]: value };
-      localStorage.setItem(STUDY_PREFS_KEY, JSON.stringify(next));
-      return next;
-    });
-  };
-
-  const saveDailyGoal = async () => {
-    setGoalSaving(true);
-    try {
-      await progressService.setDailyGoal(studyPrefs.dailyGoalMinutes);
-      toast.success('Daily study goal saved');
-    } catch (error) {
-      toast.error(error.response?.data?.detail || 'Could not save your daily goal');
-    } finally {
-      setGoalSaving(false);
-    }
-  };
-
-  const handleReset = async () => {
+  const handleReset = () => {
     resetTheme();
-    const resetPrefs = { ...DEFAULT_STUDY_PREFS };
-    setStudyPrefs(resetPrefs);
-    localStorage.setItem(STUDY_PREFS_KEY, JSON.stringify(resetPrefs));
-    try {
-      await progressService.setDailyGoal(DEFAULT_STUDY_PREFS.dailyGoalMinutes);
-      toast.success('Appearance and study preferences reset');
-    } catch {
-      toast.error('Appearance reset; account daily goal could not be updated');
-    }
+    toast.success('Settings reset to defaults');
   };
 
   return (
-    <main className="settings-page">
-      <div className="settings-layout">
-        <header className="settings-hero">
-          <div className="settings-hero-mark"><SettingsIcon size={22} /></div>
-          <div>
-            <p className="settings-eyebrow">YOUR STUDY SPACE</p>
-            <h1>Make it yours.</h1>
-            <p>Set up a space that helps you feel focused, comfortable and ready to learn.</p>
+    <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
+      <div className="max-w-4xl mx-auto px-4 py-12">
+        <div className="mb-8">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl border-2 neo-shadow mb-4"
+            style={{ background: 'var(--accent)', borderColor: 'var(--border-main)' }}>
+            <SettingsIcon className="w-8 h-8" style={{ color: '#FDFBF7' }} strokeWidth={2.5} />
           </div>
-        </header>
+          <h1 className="text-5xl font-black tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>
+            Settings
+          </h1>
+          <p className="text-lg" style={{ fontFamily: 'DM Sans, sans-serif', color: 'var(--text-main)' }}>
+            Personalize your Study AI experience
+          </p>
+        </div>
 
-        <section className="settings-section" data-testid="theme-mode-section">
-          <SectionHeading icon={Monitor} eyebrow="01 / APPEARANCE" title="Choose your atmosphere"
-            description="A light, bright workspace or a quieter dark one." />
-          <div className="settings-choice-grid two">
-            <ChoiceButton selected={theme.mode === 'light'} onClick={() => updateTheme({ mode: 'light' })}>
-              <span className="settings-preview light"><Sun size={19} /></span>
-              <span><strong>Daylight</strong><small>Clear and airy</small></span>
-            </ChoiceButton>
-            <ChoiceButton selected={theme.mode === 'dark'} onClick={() => updateTheme({ mode: 'dark' })}>
-              <span className="settings-preview dark"><Moon size={19} /></span>
-              <span><strong>Evening</strong><small>Soft on the eyes</small></span>
-            </ChoiceButton>
-          </div>
-        </section>
+        <div className="space-y-6">
+          {/* Theme Mode */}
+          <div className="card animate-fade-up stagger-1" data-testid="theme-mode-section">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
+                style={{ background: '#FFC857', borderColor: 'var(--border-main)' }}>
+                {theme.mode === 'light' ? <Sun className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />
+                  : <Moon className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />}
+              </div>
+              <div>
+                <h2 className="text-2xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>Appearance</h2>
+                <p className="text-sm opacity-70" style={{ color: 'var(--text-main)' }}>Choose your preferred theme</p>
+              </div>
+            </div>
 
-        <section className="settings-section" data-testid="accent-color-section">
-          <SectionHeading icon={Palette} eyebrow="02 / COLOUR" title="Pick your energy"
-            description="Choose a calm accent that brings a little character to your workspace." />
-          <div className="settings-colour-list">
-            {Object.entries(ACCENT_COLORS).map(([key, colour]) => (
-              <button key={key} type="button" className={`settings-colour-choice ${theme.accent === key ? 'is-selected' : ''}`}
-                onClick={() => updateTheme({ accent: key })} aria-pressed={theme.accent === key}
-                aria-label={`${colour.name} accent colour`}>
-                <span className="settings-colour-swatch" style={{ background: colour.value }} />
-                <span>{colour.name}</span>
-                {theme.accent === key && <Check size={16} />}
+            <div className="grid grid-cols-2 gap-4">
+              <button
+                onClick={() => updateTheme({ mode: 'light' })}
+                data-testid="theme-light-btn"
+                className={`p-6 rounded-xl border-2 font-semibold transition-all ${
+                  theme.mode === 'light' ? 'neo-shadow' : 'hover:-translate-y-1 hover:neo-shadow'
+                }`}
+                style={{
+                  background: theme.mode === 'light' ? 'var(--accent)' : 'var(--bg-surface)',
+                  color: theme.mode === 'light' ? '#FDFBF7' : 'var(--text-main)',
+                  borderColor: 'var(--border-main)',
+                }}
+              >
+                <Sun className="w-8 h-8 mx-auto mb-2" strokeWidth={2.5} />
+                <div>White Mode</div>
               </button>
-            ))}
-          </div>
-        </section>
 
-        <section className="settings-section" data-testid="background-section">
-          <SectionHeading icon={Leaf} eyebrow="03 / BACKGROUND" title="Set the page tone"
-            description="Small changes to the canvas can make long study sessions feel more comfortable." />
-          <div className="settings-choice-grid four">
-            {Object.entries(BACKGROUNDS).map(([key, bg]) => (
-              <ChoiceButton key={key} selected={theme.background === key}
-                onClick={() => updateTheme({ background: key })} className="settings-background-choice">
-                <span className="settings-background-swatch" style={{ background: theme.mode === 'dark' ? bg.dark : bg.light }} />
-                <strong>{bg.name}</strong>
-              </ChoiceButton>
-            ))}
-          </div>
-        </section>
-
-        <section className="settings-section" data-testid="study-preferences-section">
-          <SectionHeading icon={Target} eyebrow="04 / STUDY RHYTHM" title="Build a rhythm that works"
-            description="Set your usual focus block, break and daily target. Your daily goal is saved to your account." />
-          <div className="settings-preference-grid">
-            <label className="settings-field">
-              <span><Clock3 size={16} /> Focus session</span>
-              <select value={studyPrefs.sessionMinutes} onChange={(e) => updateStudyPref('sessionMinutes', Number(e.target.value))}>
-                {[25, 30, 45, 50, 60, 75, 90].map((n) => <option key={n} value={n}>{n} minutes</option>)}
-              </select>
-              <small>Saved on this device as your preferred study block.</small>
-            </label>
-            <label className="settings-field">
-              <span><Clock3 size={16} /> Break length</span>
-              <select value={studyPrefs.breakMinutes} onChange={(e) => updateStudyPref('breakMinutes', Number(e.target.value))}>
-                {[5, 10, 15, 20].map((n) => <option key={n} value={n}>{n} minutes</option>)}
-              </select>
-              <small>Saved on this device as your preferred break.</small>
-            </label>
-            <label className="settings-field">
-              <span><Target size={16} /> Daily study goal</span>
-              <select value={studyPrefs.dailyGoalMinutes} onChange={(e) => updateStudyPref('dailyGoalMinutes', Number(e.target.value))}>
-                {[30, 45, 60, 90, 120, 150, 180, 240].map((n) => <option key={n} value={n}>{n >= 60 ? `${n / 60} hour${n === 60 ? '' : 's'}` : `${n} minutes`}</option>)}
-              </select>
-              <small>{goalLoaded ? 'Account goal can be updated below.' : 'Loading your saved account goal…'}</small>
-              <button type="button" className="settings-save-button" onClick={saveDailyGoal} disabled={goalSaving || !goalLoaded}>
-                {goalSaving ? 'Saving…' : 'Save daily goal'}
+              <button
+                onClick={() => updateTheme({ mode: 'dark' })}
+                data-testid="theme-dark-btn"
+                className={`p-6 rounded-xl border-2 font-semibold transition-all ${
+                  theme.mode === 'dark' ? 'neo-shadow' : 'hover:-translate-y-1 hover:neo-shadow'
+                }`}
+                style={{
+                  background: theme.mode === 'dark' ? 'var(--accent)' : 'var(--bg-surface)',
+                  color: theme.mode === 'dark' ? '#FDFBF7' : 'var(--text-main)',
+                  borderColor: 'var(--border-main)',
+                }}
+              >
+                <Moon className="w-8 h-8 mx-auto mb-2" strokeWidth={2.5} />
+                <div>Black Mode</div>
               </button>
-            </label>
+            </div>
           </div>
-        </section>
 
-        <section className="settings-section" data-testid="accessibility-section">
-          <SectionHeading icon={Type} eyebrow="05 / ACCESSIBILITY" title="Make reading comfortable"
-            description="Adjust text size and motion to suit how you like to work." />
-          <div className="settings-accessibility-row">
-            <div><strong>Text size</strong><small>Applies across the app.</small></div>
-            <div className="settings-choice-inline">
-              {Object.entries(FONT_SIZES).map(([key, size]) => (
-                <ChoiceButton key={key} selected={theme.fontSize === key} onClick={() => updateTheme({ fontSize: key })}>
-                  <span style={{ fontSize: `${size.scale}rem` }}>Aa</span><small>{size.name}</small>
-                </ChoiceButton>
+          {/* Accent Color */}
+          <div className="card animate-fade-up stagger-2" data-testid="accent-color-section">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
+                style={{ background: '#CDB4DB', borderColor: 'var(--border-main)' }}>
+                <Palette className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />
+              </div>
+              <div>
+                <h2 className="text-2xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>Accent Color</h2>
+                <p className="text-sm opacity-70" style={{ color: 'var(--text-main)' }}>Pick your primary color</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              {Object.entries(ACCENT_COLORS).map(([key, color]) => (
+                <button
+                  key={key}
+                  onClick={() => updateTheme({ accent: key })}
+                  data-testid={`accent-${key}-btn`}
+                  className={`p-4 rounded-xl border-2 font-semibold transition-all relative ${
+                    theme.accent === key ? 'neo-shadow' : 'hover:-translate-y-1 hover:neo-shadow'
+                  }`}
+                  style={{
+                    background: color.value,
+                    color: '#0A0A0A',
+                    borderColor: 'var(--border-main)',
+                  }}
+                >
+                  {theme.accent === key && (
+                    <div className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center"
+                      style={{ background: '#0A0A0A' }}>
+                      <Check className="w-4 h-4" style={{ color: '#FDFBF7' }} strokeWidth={3} />
+                    </div>
+                  )}
+                  <div className="text-sm">{color.name}</div>
+                </button>
               ))}
             </div>
           </div>
-          <div className="settings-accessibility-row">
-            <div><strong>Reduce motion</strong><small>Limit animations and transitions.</small></div>
-            <button type="button" role="switch" aria-checked={theme.reduceMotion}
-              className={`settings-switch ${theme.reduceMotion ? 'is-on' : ''}`}
-              onClick={() => updateTheme({ reduceMotion: !theme.reduceMotion })}>
-              <span />
+
+          {/* Background */}
+          <div className="card animate-fade-up stagger-3" data-testid="background-section">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
+                style={{ background: '#A2D2FF', borderColor: 'var(--border-main)' }}>
+                <div className="w-5 h-5 rounded" style={{ background: '#0A0A0A' }} />
+              </div>
+              <div>
+                <h2 className="text-2xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>Background</h2>
+                <p className="text-sm opacity-70" style={{ color: 'var(--text-main)' }}>Choose base background tone</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {Object.entries(BACKGROUNDS).map(([key, bg]) => (
+                <button
+                  key={key}
+                  onClick={() => updateTheme({ background: key })}
+                  data-testid={`bg-${key}-btn`}
+                  className={`p-4 rounded-xl border-2 font-semibold transition-all relative ${
+                    theme.background === key ? 'neo-shadow' : 'hover:-translate-y-1 hover:neo-shadow'
+                  }`}
+                  style={{
+                    background: theme.mode === 'dark' ? bg.dark : bg.light,
+                    color: theme.mode === 'dark' ? '#FDFBF7' : '#0A0A0A',
+                    borderColor: 'var(--border-main)',
+                  }}
+                >
+                  {theme.background === key && (
+                    <div className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center"
+                      style={{ background: 'var(--accent)' }}>
+                      <Check className="w-4 h-4" style={{ color: '#FDFBF7' }} strokeWidth={3} />
+                    </div>
+                  )}
+                  <div className="text-sm">{bg.name}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Font Size */}
+          <div className="card animate-fade-up stagger-4" data-testid="font-size-section">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
+                style={{ background: '#FF865E', borderColor: 'var(--border-main)' }}>
+                <Type className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />
+              </div>
+              <div>
+                <h2 className="text-2xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>Font Size</h2>
+                <p className="text-sm opacity-70" style={{ color: 'var(--text-main)' }}>Adjust text size for readability</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3">
+              {Object.entries(FONT_SIZES).map(([key, size]) => (
+                <button
+                  key={key}
+                  onClick={() => updateTheme({ fontSize: key })}
+                  data-testid={`font-${key}-btn`}
+                  className={`p-4 rounded-xl border-2 font-semibold transition-all ${
+                    theme.fontSize === key ? 'neo-shadow' : 'hover:-translate-y-1 hover:neo-shadow'
+                  }`}
+                  style={{
+                    background: theme.fontSize === key ? 'var(--accent)' : 'var(--bg-surface)',
+                    color: theme.fontSize === key ? '#FDFBF7' : 'var(--text-main)',
+                    borderColor: 'var(--border-main)',
+                    fontSize: `${size.scale}rem`,
+                  }}
+                >
+                  Aa
+                  <div className="text-xs mt-1">{size.name}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Motion */}
+          <div className="card animate-fade-up stagger-5" data-testid="motion-section">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
+                  style={{ background: '#FFC857', borderColor: 'var(--border-main)' }}>
+                  <Zap className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />
+                </div>
+                <div>
+                  <h2 className="text-2xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>Reduce Motion</h2>
+                  <p className="text-sm opacity-70" style={{ color: 'var(--text-main)' }}>Disable animations and transitions</p>
+                </div>
+              </div>
+
+              <button
+                onClick={() => updateTheme({ reduceMotion: !theme.reduceMotion })}
+                data-testid="motion-toggle-btn"
+                className="w-16 h-9 rounded-full border-2 transition-all relative"
+                style={{
+                  background: theme.reduceMotion ? 'var(--accent)' : 'var(--bg-surface)',
+                  borderColor: 'var(--border-main)',
+                  boxShadow: '2px 2px 0px var(--shadow-color)',
+                }}
+              >
+                <div
+                  className="w-6 h-6 rounded-full border-2 absolute top-0.5"
+                  style={{
+                    background: 'var(--bg-main)',
+                    borderColor: 'var(--border-main)',
+                    left: theme.reduceMotion ? 'calc(100% - 28px)' : '2px',
+                    transition: 'left 0.2s ease',
+                  }}
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* Reset */}
+          <div className="flex justify-end pt-4">
+            <button
+              onClick={handleReset}
+              data-testid="reset-settings-btn"
+              className="btn-secondary flex items-center gap-2"
+            >
+              <RotateCcw className="w-4 h-4" strokeWidth={2.5} />
+              Reset to Defaults
             </button>
           </div>
-        </section>
-
-        <section className="settings-section" data-testid="account-settings-section">
-          <SectionHeading icon={ShieldCheck} eyebrow="06 / ACCOUNT" title="Account and security"
-            description="Your sign-in details and password recovery." />
-          <div className="settings-account-row">
-            <div><strong>{user?.name || 'Student account'}</strong><small>{user?.email || 'Signed-in account'}</small></div>
-            <Link to="/forgot-password" className="settings-text-link">Reset password <ArrowUpRight size={15} /></Link>
-          </div>
-          <p className="settings-account-note">Password changes are handled through the secure email reset flow. Your study preferences and appearance settings do not change your account credentials.</p>
-        </section>
-
-        <footer className="settings-footer">
-          <p>Changes to appearance and study rhythm are saved as you make them.</p>
-          <button type="button" className="settings-reset-button" onClick={handleReset}>
-            <RotateCcw size={15} /> Reset preferences
-          </button>
-        </footer>
+        </div>
       </div>
-    </main>
+    </div>
   );
 };
 
