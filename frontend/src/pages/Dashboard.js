@@ -85,11 +85,11 @@ const Dashboard = () => {
   const sortedRecentActivity = recentActivity.slice(0, 5);
 
   return (
-    <div className="min-h-screen noise-overlay" data-testid="dashboard-root" style={{ background: 'var(--bg-main)' }}>
+    <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
       <div className="max-w-7xl mx-auto px-4 py-8">
         <div className="mb-8">
           <h1 className="text-5xl font-black text-[#0A0A0A] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
-            Welcome back, {user?.name || 'Student'}! 👋
+            Welcome back, {user?.name || 'Student'}!
           </h1>
           <p className="text-lg text-[#0A0A0A]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
             Ready to continue your learning journey?
