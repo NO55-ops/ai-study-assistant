@@ -12,10 +12,19 @@ const DEFAULT_THEME = {
 
 export const ACCENT_COLORS = {
   orange: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
+  // Legacy keys remain valid for users with previously saved preferences.
+  lavender: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
+  mint: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
+  butter: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
+  peach: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
 };
 
 export const BACKGROUNDS = {
   cream: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
+  // Preserve old saved background keys while standardizing the surfaces.
+  pure: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
+  warm: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
+  cool: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
 };
 
 export const FONT_SIZES = {
