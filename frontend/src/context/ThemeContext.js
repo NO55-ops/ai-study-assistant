@@ -4,25 +4,18 @@ const ThemeContext = createContext(null);
 
 const DEFAULT_THEME = {
   mode: 'light',
-  accent: 'orange',
+  accent: 'orange', // Keep the legacy storage key so existing preferences remain compatible.
   background: 'cream',
   fontSize: 'medium',
   reduceMotion: false,
 };
 
 export const ACCENT_COLORS = {
-  orange: { name: 'Forest', value: '#28634D', hover: '#204F3E' },
-  lavender: { name: 'Lagoon', value: '#398B88', hover: '#2E7472' },
-  mint: { name: 'Sky', value: '#568BA8', hover: '#426F88' },
-  butter: { name: 'Berry', value: '#A65E78', hover: '#874A61' },
-  peach: { name: 'Sunshine', value: '#B58B36', hover: '#94712B' },
+  orange: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
 };
 
 export const BACKGROUNDS = {
-  cream: { name: 'White', light: '#FFFFFF', dark: '#000000' },
-  pure: { name: 'Pure white / black', light: '#FFFFFF', dark: '#000000' },
-  warm: { name: 'White', light: '#FFFFFF', dark: '#000000' },
-  cool: { name: 'White', light: '#FFFFFF', dark: '#000000' },
+  cream: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
 };
 
 export const FONT_SIZES = {
@@ -49,17 +42,17 @@ export const ThemeProvider = ({ children }) => {
 
     if (t.mode === 'dark') {
       root.style.setProperty('--bg-main', bg.dark);
-      root.style.setProperty('--bg-surface', '#1A1A1A');
+      root.style.setProperty('--bg-surface', '#090909');
       root.style.setProperty('--text-main', '#FDFBF7');
-      root.style.setProperty('--border-main', '#FDFBF7');
-      root.style.setProperty('--shadow-color', '#FDFBF7');
-      root.style.setProperty('--muted-bg', '#0A0A0A');
+      root.style.setProperty('--border-main', '#303030');
+      root.style.setProperty('--shadow-color', '#000000');
+      root.style.setProperty('--muted-bg', '#111111');
     } else {
       root.style.setProperty('--bg-main', bg.light);
       root.style.setProperty('--bg-surface', '#FFFFFF');
       root.style.setProperty('--text-main', '#0A0A0A');
-      root.style.setProperty('--border-main', '#0A0A0A');
-      root.style.setProperty('--shadow-color', '#0A0A0A');
+      root.style.setProperty('--border-main', '#E5E5E5');
+      root.style.setProperty('--shadow-color', '#000000');
       root.style.setProperty('--muted-bg', bg.light);
     }
 
