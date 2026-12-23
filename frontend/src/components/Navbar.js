@@ -11,7 +11,7 @@ const revisionItems = [
   { path: '/revision', label: 'Revision overview', description: 'Your revision progress and recommended sessions.', icon: Sparkles },
   { path: '/planner', label: 'Planner', description: 'Build a study plan and manage your calendar.', icon: CalendarDays },
   { path: '/documents', label: 'Documents', description: 'Upload and manage your study materials.', icon: FileText },
-  { path: '/concept-maps', label: 'Concept maps', description: 'Turn a document into a linked map of its ideas.', icon: Network },
+  { path: '/knowledge-graph', label: 'Concept maps', description: 'Build connected concept maps from your study material.', icon: Network },
   { path: '/tutor', label: 'AI Tutor', description: 'Ask questions and get help studying.', icon: Brain },
   { path: '/tests', label: 'Tests', description: 'Take quizzes and mock exams and review results.', icon: ClipboardCheck },
   { path: '/quiz', label: 'Quiz', description: 'Generate and take practice quizzes.', icon: HelpCircle },
