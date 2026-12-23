@@ -2797,16 +2797,33 @@ def _storage_error_is_already_exists(exc: Exception) -> bool:
 
 def _storage_bucket_privacy(bucket: Any) -> Optional[bool]:
     """True when the bucket is private, None when that cannot be read."""
-    public = getattr(bucket, "public", None)
+    public = bucket.get("public") if isinstance(bucket, dict) else getattr(bucket, "public", None)
     if isinstance(public, bool):
         return not public
     return None
 
 
 def _verify_storage_bucket(client: Any) -> None:
-    """Prove the bucket exists AND is private, or refuse to use it."""
+    """Prove the bucket exists AND is private, or refuse to use it.
+
+    Use the Storage REST endpoint instead of storage3.get_bucket(). Newer
+    Supabase Storage responses can include fields that older pinned storage3
+    models do not recognise (for example versioning_status), causing the SDK
+    parser to fail even though the bucket is reachable.
+    """
     try:
-        bucket = client.get_bucket(SUPABASE_STORAGE_BUCKET)
+        response = requests.get(
+            f"{SUPABASE_URL.rstrip('/')}/storage/v1/bucket/{SUPABASE_STORAGE_BUCKET}",
+            headers={
+                "apikey": SUPABASE_KEY,
+                "Authorization": f"Bearer {SUPABASE_KEY}",
+            },
+            timeout=15,
+        )
+        response.raise_for_status()
+        bucket = response.json()
+        if not isinstance(bucket, dict):
+            raise ValueError("Unexpected Storage bucket response.")
     except Exception as exc:
         raise StorageConfigurationError(
             "The upload storage bucket could not be verified after creation. Check that "
@@ -2829,8 +2846,8 @@ def _verify_storage_bucket(client: Any) -> None:
 def ensure_storage_bucket() -> bool:
     """Create the private bucket once per process, then verify it before use.
 
-    Ready is set only after ``get_bucket`` confirms the bucket exists and is
-    private. Any other outcome raises ``StorageConfigurationError`` and leaves
+    Ready is set only after the Storage REST API confirms the bucket exists
+    and is private. Any other outcome raises ``StorageConfigurationError`` and leaves
     the flag unset, so the next upload retries instead of failing forever.
     """
     global _STORAGE_BUCKET_READY

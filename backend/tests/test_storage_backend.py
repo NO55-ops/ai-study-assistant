@@ -60,18 +60,11 @@ class _FakeStorage:
     def __init__(self):
         self.created = []
         self.bucket = _FakeBucket()
-        self.public = False
-        self.get_calls = 0
+        self.rest_calls = []
 
     def create_bucket(self, name, options=None):
         self.created.append((name, options))
         return SimpleNamespace(name=name)
-
-    def get_bucket(self, name):
-        # The backend re-reads the bucket after creating it and refuses to use
-        # a public one, so the fake has to answer that check.
-        self.get_calls += 1
-        return SimpleNamespace(name=name, public=self.public)
 
     def from_(self, name):
         assert name == BUCKET
@@ -143,9 +136,27 @@ def local_storage(tmp_path, monkeypatch):
 def remote_storage(monkeypatch):
     storage = _FakeStorage()
     monkeypatch.setattr(backend_server, "STORAGE_BACKEND", "supabase")
+    monkeypatch.setattr(backend_server, "SUPABASE_URL", "https://project.supabase.co")
+    monkeypatch.setattr(backend_server, "SUPABASE_KEY", "test-service-role-key")
     monkeypatch.setattr(backend_server, "SUPABASE_STORAGE_BUCKET", BUCKET)
     monkeypatch.setattr(backend_server, "_STORAGE_BUCKET_READY", False)
     monkeypatch.setattr(backend_server, "supabase", _fake_supabase(storage))
+
+    def _rest_get(url, headers=None, timeout=None):
+        storage.rest_calls.append(url)
+        response = SimpleNamespace(
+            raise_for_status=lambda: None,
+            # Include fields newer storage3 models do not know about, such as
+            # versioning_status: REST verification must accept them.
+            json=lambda: {
+                "id": BUCKET,
+                "public": False,
+                "versioning_status": "unversioned",
+            },
+        )
+        return response
+
+    monkeypatch.setattr(backend_server.requests, "get", _rest_get)
     return storage
 
 
@@ -195,6 +206,9 @@ def test_the_bucket_is_created_private_and_only_once(remote_storage):
     backend_server.ensure_storage_bucket()
 
     assert remote_storage.created == [(BUCKET, {"public": False})]
+    assert remote_storage.rest_calls == [
+        "https://project.supabase.co/storage/v1/bucket/documents"
+    ]
 
 
 def test_a_remote_upload_keeps_the_content_type_and_never_overwrites(remote_storage):

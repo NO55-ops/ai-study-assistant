@@ -90,12 +90,12 @@ class _FakeBucket:
 
 
 class _FakeStorage:
-    def __init__(self, create_error=None, bucket=None, get_error=None):
+    """Storage SDK fake. Only ``create_bucket`` is part of the SDK path now."""
+
+    def __init__(self, create_error=None, bucket=None):
         self.create_error = create_error
         self.bucket = bucket if bucket is not None else _FakeBucket(False)
-        self.get_error = get_error
         self.create_calls = 0
-        self.get_calls = 0
         self.create_options = []
 
     def create_bucket(self, name, options=None):
@@ -105,17 +105,62 @@ class _FakeStorage:
             raise self.create_error
         return self.bucket
 
-    def get_bucket(self, name):
-        self.get_calls += 1
-        if self.get_error is not None:
-            raise self.get_error
-        return self.bucket
+
+class _FakeResponse:
+    def __init__(self, payload, status_error=None):
+        self._payload = payload
+        self._status_error = status_error
+
+    def raise_for_status(self):
+        if self._status_error is not None:
+            raise self._status_error
+
+    def json(self):
+        return self._payload
 
 
-def _install(monkeypatch, fake):
+def _install(
+    monkeypatch,
+    fake,
+    *,
+    rest_error=None,
+    rest_status_error=None,
+    rest_payload=None,
+):
+    """Install a fake SDK client and a fake Storage REST verification endpoint."""
     monkeypatch.setattr(backend_server, "_STORAGE_BUCKET_READY", False)
     monkeypatch.setattr(backend_server, "_storage_client", lambda: fake)
+    monkeypatch.setattr(backend_server, "SUPABASE_URL", "https://project.supabase.co")
+    monkeypatch.setattr(backend_server, "SUPABASE_KEY", "test-service-role-key")
+    monkeypatch.setattr(backend_server, "SUPABASE_STORAGE_BUCKET", "documents")
+    fake.rest_calls = []
+
+    if rest_payload is None:
+        payload = {"id": "documents", "versioning_status": "unversioned"}
+        public = getattr(fake.bucket, "public", None)
+        if isinstance(public, bool):
+            payload["public"] = public
+        rest_payload = payload
+
+    def _rest_get(url, headers=None, timeout=None):
+        fake.rest_calls.append({"url": url, "headers": headers, "timeout": timeout})
+        if rest_error is not None:
+            raise rest_error
+        return _FakeResponse(rest_payload, status_error=rest_status_error)
+
+    monkeypatch.setattr(backend_server.requests, "get", _rest_get)
     return fake
+
+
+def _assert_verified_rest_call(fake):
+    assert len(fake.rest_calls) == 1
+    call = fake.rest_calls[0]
+    assert call["url"] == "https://project.supabase.co/storage/v1/bucket/documents"
+    assert call["headers"] == {
+        "apikey": "test-service-role-key",
+        "Authorization": "Bearer test-service-role-key",
+    }
+    assert call["timeout"] == 15
 
 
 def test_a_created_bucket_is_verified_private(monkeypatch):
@@ -124,7 +169,7 @@ def test_a_created_bucket_is_verified_private(monkeypatch):
     assert backend_server.ensure_storage_bucket() is True
 
     assert fake.create_options == [{"public": False}]
-    assert fake.get_calls == 1
+    _assert_verified_rest_call(fake)
     assert backend_server._STORAGE_BUCKET_READY is True
 
 
@@ -135,7 +180,7 @@ def test_an_already_exists_response_still_verifies_the_bucket(monkeypatch):
     )
 
     assert backend_server.ensure_storage_bucket() is True
-    assert fake.get_calls == 1
+    _assert_verified_rest_call(fake)
 
 
 @pytest.mark.parametrize(
@@ -172,16 +217,14 @@ def test_a_permission_error_still_uses_a_verified_private_bucket(monkeypatch):
     )
 
     assert backend_server.ensure_storage_bucket() is True
-    assert fake.get_calls == 1
+    _assert_verified_rest_call(fake)
 
 
 def test_an_unverifiable_bucket_fails_closed_and_is_retried(monkeypatch):
     fake = _install(
         monkeypatch,
-        _FakeStorage(
-            create_error=ConnectionError("network unreachable"),
-            get_error=ConnectionError("network unreachable"),
-        ),
+        _FakeStorage(create_error=ConnectionError("network unreachable")),
+        rest_error=ConnectionError("network unreachable"),
     )
 
     with pytest.raises(backend_server.StorageConfigurationError):
@@ -192,6 +235,48 @@ def test_an_unverifiable_bucket_fails_closed_and_is_retried(monkeypatch):
     with pytest.raises(backend_server.StorageConfigurationError):
         backend_server.ensure_storage_bucket()
     assert fake.create_calls == 2
+    assert len(fake.rest_calls) == 2
+
+
+def test_a_network_error_on_verification_fails_closed(monkeypatch):
+    fake = _install(
+        monkeypatch,
+        _FakeStorage(),
+        rest_error=ConnectionError("network unreachable"),
+    )
+
+    with pytest.raises(
+        backend_server.StorageConfigurationError, match="could not be verified"
+    ):
+        backend_server.ensure_storage_bucket()
+    assert backend_server._STORAGE_BUCKET_READY is False
+    _assert_verified_rest_call(fake)
+
+
+def test_a_permission_error_on_verification_fails_closed(monkeypatch):
+    fake = _install(
+        monkeypatch,
+        _FakeStorage(),
+        rest_status_error=PermissionError("403 Client Error: Forbidden"),
+    )
+
+    with pytest.raises(
+        backend_server.StorageConfigurationError, match="could not be verified"
+    ):
+        backend_server.ensure_storage_bucket()
+    assert backend_server._STORAGE_BUCKET_READY is False
+    _assert_verified_rest_call(fake)
+
+
+def test_a_malformed_verification_response_fails_closed(monkeypatch):
+    fake = _install(monkeypatch, _FakeStorage(), rest_payload=["not", "a", "dict"])
+
+    with pytest.raises(
+        backend_server.StorageConfigurationError, match="could not be verified"
+    ):
+        backend_server.ensure_storage_bucket()
+    assert backend_server._STORAGE_BUCKET_READY is False
+    _assert_verified_rest_call(fake)
 
 
 def test_a_public_bucket_is_refused(monkeypatch):
@@ -202,17 +287,32 @@ def test_a_public_bucket_is_refused(monkeypatch):
     with pytest.raises(backend_server.StorageConfigurationError, match="PUBLIC"):
         backend_server.ensure_storage_bucket()
     assert backend_server._STORAGE_BUCKET_READY is False
-    assert fake.get_calls == 1
+    _assert_verified_rest_call(fake)
 
 
 def test_an_unreadable_privacy_flag_fails_closed(monkeypatch):
-    _install(monkeypatch, _FakeStorage(bucket=SimpleNamespace()))
+    fake = _install(monkeypatch, _FakeStorage(bucket=SimpleNamespace()))
 
     with pytest.raises(
         backend_server.StorageConfigurationError, match="could not be read"
     ):
         backend_server.ensure_storage_bucket()
     assert backend_server._STORAGE_BUCKET_READY is False
+    _assert_verified_rest_call(fake)
+
+
+@pytest.mark.parametrize(
+    "bucket, expected",
+    [
+        ({"public": False}, True),
+        ({"public": True}, False),
+        ({"public": "false"}, None),
+        ({}, None),
+        (None, None),
+    ],
+)
+def test_bucket_privacy_is_read_only_from_a_boolean_flag(bucket, expected):
+    assert backend_server._storage_bucket_privacy(bucket) is expected
 
 
 def test_ready_state_skips_repeated_creates(monkeypatch):
@@ -222,7 +322,7 @@ def test_ready_state_skips_repeated_creates(monkeypatch):
     backend_server.ensure_storage_bucket()
 
     assert fake.create_calls == 1
-    assert fake.get_calls == 1
+    _assert_verified_rest_call(fake)
 
 
 def test_a_missing_storage_client_fails_closed(monkeypatch):
