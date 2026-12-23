@@ -439,7 +439,7 @@ const Login = () => {
     <div className="min-h-screen flex items-center justify-center px-4 noise-overlay" style={{ background: 'var(--bg-main)' }}>
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-[#FF5722] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl border-2 neo-shadow mb-4" style={{ background: "var(--accent)", borderColor: "var(--border-main)" }}>
             <BookOpen className="w-8 h-8 text-[#FDFBF7]" strokeWidth={2.5} />
           </div>
           <h1 className="text-4xl font-black text-[#0A0A0A] tracking-tight" style={{ fontFamily: 'Outfit, sans-serif' }}>
@@ -461,8 +461,9 @@ const Login = () => {
                   setResetMessage('');
                 }}
                 data-testid="login-tab-btn"
+                style={{ background: isLogin ? "var(--accent)" : "var(--bg-surface)", color: isLogin ? "#080808" : "var(--text-main)", borderColor: "var(--border-main)" }}
                 className={`flex-1 py-2 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold transition-all ${
-                  isLogin ? 'bg-[#FF5722] text-[#FDFBF7] neo-shadow' : 'bg-white text-[#0A0A0A]'
+                  isLogin ? 'text-[#080808] neo-shadow' : 'text-app'
                 }`}
               >
                 Login
@@ -475,8 +476,9 @@ const Login = () => {
                   setResetMessage('');
                 }}
                 data-testid="register-tab-btn"
+                style={{ background: !isLogin ? "var(--accent)" : "var(--bg-surface)", color: !isLogin ? "#080808" : "var(--text-main)", borderColor: "var(--border-main)" }}
                 className={`flex-1 py-2 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold transition-all ${
-                  !isLogin ? 'bg-[#FF5722] text-[#FDFBF7] neo-shadow' : 'bg-white text-[#0A0A0A]'
+                  !isLogin ? 'text-[#080808] neo-shadow' : 'text-app'
                 }`}
               >
                 Sign Up
