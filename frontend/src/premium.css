@@ -85,10 +85,10 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 
 /* Soften legacy two-pixel outlines without changing layout or functionality. */
 [class*="border-2"] { border-width: 1px !important; border-color: var(--border-main) !important; }
-.card [class*="bg-\\[\\#FF5722\\]"] { background: var(--accent) !important; }
-.card [class*="bg-\\[\\#A2D2FF\\]"],
-.card [class*="bg-\\[\\#CDB4DB\\]"],
-.card [class*="bg-\\[\\#FFC857\\]"] { background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface)) !important; }
+.card [class*="FF5722"] { background: var(--accent) !important; }
+.card [class*="A2D2FF"],
+.card [class*="CDB4DB"],
+.card [class*="FFC857"] { background: color-mix(in srgb, var(--accent) 12%, var(--bg-surface)) !important; }
 .card [class*="rounded-xl"][class*="border"] { border-radius: 14px; }
 
 /* Icon rail and menus */
