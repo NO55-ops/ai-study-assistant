@@ -33,6 +33,7 @@ import LibrarySubject from './pages/LibrarySubject';
 import LibraryTopic from './pages/LibraryTopic';
 import LibraryAdminEditor from './pages/LibraryAdminEditor';
 import './App.css';
+import './premium.css';
 import { BACKEND_URL_ERROR } from './config/backend';
 
 const BackendConfigNotice = ({ message }) => (
