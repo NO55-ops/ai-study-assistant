@@ -53,7 +53,7 @@ const Navbar = () => {
         to={item.path}
         title={item.description}
         aria-label={item.label}
-        data-testid={`nav-${item.label.toLowerCase().replace(/\\s+/g, '-')}`}
+        data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, '-')}`}
         className="group relative flex items-center justify-center w-12 h-12 rounded-xl border-2 transition-all duration-200 ease-out overflow-visible focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
         style={{
           background: active ? 'var(--accent)' : 'var(--bg-surface)',
