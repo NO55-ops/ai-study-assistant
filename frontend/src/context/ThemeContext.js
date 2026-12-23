@@ -11,18 +11,18 @@ const DEFAULT_THEME = {
 };
 
 export const ACCENT_COLORS = {
-  orange: { name: 'Sunset', value: '#FF5722', hover: '#E64A19' },
-  lavender: { name: 'Lavender', value: '#CDB4DB', hover: '#B896C7' },
-  mint: { name: 'Sky', value: '#A2D2FF', hover: '#7FB8EE' },
-  butter: { name: 'Butter', value: '#FFC857', hover: '#E6B040' },
-  peach: { name: 'Peach', value: '#FF865E', hover: '#E66E48' },
+  orange: { name: 'Indigo', value: '#6558E8', hover: '#5145D3' },
+  lavender: { name: 'Violet', value: '#8B78D6', hover: '#7561C2' },
+  mint: { name: 'Teal', value: '#269B8C', hover: '#1E8073' },
+  butter: { name: 'Amber', value: '#C28A31', hover: '#A87524' },
+  peach: { name: 'Rose', value: '#D66B78', hover: '#BD5664' },
 };
 
 export const BACKGROUNDS = {
-  cream: { name: 'Cream', light: '#FDFBF7', dark: '#0F0E0C' },
-  pure: { name: 'Pure', light: '#FFFFFF', dark: '#000000' },
-  warm: { name: 'Warm', light: '#FFF4E6', dark: '#1A1410' },
-  cool: { name: 'Cool', light: '#F0F4F8', dark: '#0C1218' },
+  cream: { name: 'Soft neutral', light: '#F5F6FA', dark: '#111522' },
+  pure: { name: 'Pure', light: '#FFFFFF', dark: '#0B0D14' },
+  warm: { name: 'Warm', light: '#F8F6F2', dark: '#171614' },
+  cool: { name: 'Cool', light: '#F1F5FA', dark: '#111827' },
 };
 
 export const FONT_SIZES = {
@@ -49,17 +49,17 @@ export const ThemeProvider = ({ children }) => {
 
     if (t.mode === 'dark') {
       root.style.setProperty('--bg-main', bg.dark);
-      root.style.setProperty('--bg-surface', '#1A1A1A');
-      root.style.setProperty('--text-main', '#FDFBF7');
-      root.style.setProperty('--border-main', '#FDFBF7');
-      root.style.setProperty('--shadow-color', '#FDFBF7');
-      root.style.setProperty('--muted-bg', '#0A0A0A');
+      root.style.setProperty('--bg-surface', '#1B2130');
+      root.style.setProperty('--text-main', '#EEF1F7');
+      root.style.setProperty('--border-main', '#30394C');
+      root.style.setProperty('--shadow-color', 'rgba(0, 0, 0, 0.24)');
+      root.style.setProperty('--muted-bg', '#151B28');
     } else {
       root.style.setProperty('--bg-main', bg.light);
       root.style.setProperty('--bg-surface', '#FFFFFF');
-      root.style.setProperty('--text-main', '#0A0A0A');
-      root.style.setProperty('--border-main', '#0A0A0A');
-      root.style.setProperty('--shadow-color', '#0A0A0A');
+      root.style.setProperty('--text-main', '#202638');
+      root.style.setProperty('--border-main', '#E5E8F0');
+      root.style.setProperty('--shadow-color', 'rgba(25, 35, 60, 0.07)');
       root.style.setProperty('--muted-bg', bg.light);
     }
 
