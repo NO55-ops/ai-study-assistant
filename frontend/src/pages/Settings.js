@@ -1,5 +1,5 @@
 import React from 'react';
-import { useTheme, ACCENT_COLORS, BACKGROUNDS, FONT_SIZES } from '../context/ThemeContext';
+import { useTheme, ACCENT_COLORS, FONT_SIZES } from '../context/ThemeContext';
 import { Settings as SettingsIcon, Sun, Moon, Palette, Type, Zap, RotateCcw, Check } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -17,7 +17,7 @@ const Settings = () => {
         <div className="mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl border-2 neo-shadow mb-4"
             style={{ background: 'var(--accent)', borderColor: 'var(--border-main)' }}>
-            <SettingsIcon className="w-8 h-8" style={{ color: '#FDFBF7' }} strokeWidth={2.5} />
+            <SettingsIcon className="w-8 h-8" style={{ color: '#080808' }} strokeWidth={2.5} />
           </div>
           <h1 className="text-5xl font-black tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>
             Settings
@@ -32,7 +32,7 @@ const Settings = () => {
           <div className="card animate-fade-up stagger-1" data-testid="theme-mode-section">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
-                style={{ background: '#FFC857', borderColor: 'var(--border-main)' }}>
+                style={{ background: 'var(--accent)', borderColor: 'var(--border-main)' }}>
                 {theme.mode === 'light' ? <Sun className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />
                   : <Moon className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />}
               </div>
@@ -51,7 +51,7 @@ const Settings = () => {
                 }`}
                 style={{
                   background: theme.mode === 'light' ? 'var(--accent)' : 'var(--bg-surface)',
-                  color: theme.mode === 'light' ? '#FDFBF7' : 'var(--text-main)',
+                  color: theme.mode === 'light' ? '#080808' : 'var(--text-main)',
                   borderColor: 'var(--border-main)',
                 }}
               >
@@ -67,7 +67,7 @@ const Settings = () => {
                 }`}
                 style={{
                   background: theme.mode === 'dark' ? 'var(--accent)' : 'var(--bg-surface)',
-                  color: theme.mode === 'dark' ? '#FDFBF7' : 'var(--text-main)',
+                  color: theme.mode === 'dark' ? '#080808' : 'var(--text-main)',
                   borderColor: 'var(--border-main)',
                 }}
               >
@@ -81,7 +81,7 @@ const Settings = () => {
           <div className="card animate-fade-up stagger-2" data-testid="accent-color-section">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
-                style={{ background: '#CDB4DB', borderColor: 'var(--border-main)' }}>
+                style={{ background: 'var(--accent)', borderColor: 'var(--border-main)' }}>
                 <Palette className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />
               </div>
               <div>
@@ -117,51 +117,11 @@ const Settings = () => {
             </div>
           </div>
 
-          {/* Background */}
-          <div className="card animate-fade-up stagger-3" data-testid="background-section">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
-                style={{ background: '#A2D2FF', borderColor: 'var(--border-main)' }}>
-                <div className="w-5 h-5 rounded" style={{ background: '#0A0A0A' }} />
-              </div>
-              <div>
-                <h2 className="text-2xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>Background</h2>
-                <p className="text-sm opacity-70" style={{ color: 'var(--text-main)' }}>Choose base background tone</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-              {Object.entries(BACKGROUNDS).map(([key, bg]) => (
-                <button
-                  key={key}
-                  onClick={() => updateTheme({ background: key })}
-                  data-testid={`bg-${key}-btn`}
-                  className={`p-4 rounded-xl border-2 font-semibold transition-all relative ${
-                    theme.background === key ? 'neo-shadow' : 'hover:-translate-y-1 hover:neo-shadow'
-                  }`}
-                  style={{
-                    background: theme.mode === 'dark' ? bg.dark : bg.light,
-                    color: theme.mode === 'dark' ? '#FDFBF7' : '#0A0A0A',
-                    borderColor: 'var(--border-main)',
-                  }}
-                >
-                  {theme.background === key && (
-                    <div className="absolute top-2 right-2 w-6 h-6 rounded-full flex items-center justify-center"
-                      style={{ background: 'var(--accent)' }}>
-                      <Check className="w-4 h-4" style={{ color: '#FDFBF7' }} strokeWidth={3} />
-                    </div>
-                  )}
-                  <div className="text-sm">{bg.name}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
           {/* Font Size */}
           <div className="card animate-fade-up stagger-4" data-testid="font-size-section">
             <div className="flex items-center gap-3 mb-4">
               <div className="w-10 h-10 rounded-xl border-2 flex items-center justify-center"
-                style={{ background: '#FF865E', borderColor: 'var(--border-main)' }}>
+                style={{ background: 'var(--accent)', borderColor: 'var(--border-main)' }}>
                 <Type className="w-5 h-5" style={{ color: '#0A0A0A' }} strokeWidth={2.5} />
               </div>
               <div>
@@ -181,7 +141,7 @@ const Settings = () => {
                   }`}
                   style={{
                     background: theme.fontSize === key ? 'var(--accent)' : 'var(--bg-surface)',
-                    color: theme.fontSize === key ? '#FDFBF7' : 'var(--text-main)',
+                    color: theme.fontSize === key ? '#080808' : 'var(--text-main)',
                     borderColor: 'var(--border-main)',
                     fontSize: `${size.scale}rem`,
                   }}
