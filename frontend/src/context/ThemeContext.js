@@ -19,14 +19,14 @@ export const ACCENT_COLORS = {
 };
 
 export const BACKGROUNDS = {
-  cream: { name: 'Soft ivory', light: '#F6F7F1', dark: '#121C18' },
-  pure: { name: 'Bright', light: '#FFFFFF', dark: '#101815' },
-  warm: { name: 'Paper', light: '#F7F4EC', dark: '#1A1B16' },
-  cool: { name: 'Mist', light: '#F0F6F5', dark: '#121B20' },
+  cream: { name: 'White', light: '#FFFFFF', dark: '#000000' },
+  pure: { name: 'Pure white / black', light: '#FFFFFF', dark: '#000000' },
+  warm: { name: 'White', light: '#FFFFFF', dark: '#000000' },
+  cool: { name: 'White', light: '#FFFFFF', dark: '#000000' },
 };
 
 export const FONT_SIZES = {
-  small: { name: 'Small', scale: 0.94 },
+  small: { name: 'Small', scale: 0.9 },
   medium: { name: 'Medium', scale: 1 },
   large: { name: 'Large', scale: 1.1 },
 };
@@ -35,8 +35,7 @@ export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
     try {
       const stored = localStorage.getItem('studyai_theme');
-      const parsed = stored ? JSON.parse(stored) : {};
-      return { ...DEFAULT_THEME, ...parsed };
+      return stored ? { ...DEFAULT_THEME, ...JSON.parse(stored) } : DEFAULT_THEME;
     } catch {
       return DEFAULT_THEME;
     }
@@ -44,24 +43,24 @@ export const ThemeProvider = ({ children }) => {
 
   const applyTheme = useCallback((t) => {
     const root = document.documentElement;
-    const bg = BACKGROUNDS[t.background] || BACKGROUNDS.cream;
-    const accent = ACCENT_COLORS[t.accent] || ACCENT_COLORS.orange;
-    const fontScale = (FONT_SIZES[t.fontSize] || FONT_SIZES.medium).scale;
+    const bg = BACKGROUNDS[t.background];
+    const accent = ACCENT_COLORS[t.accent];
+    const fontScale = FONT_SIZES[t.fontSize].scale;
 
     if (t.mode === 'dark') {
       root.style.setProperty('--bg-main', bg.dark);
-      root.style.setProperty('--bg-surface', '#1B2922');
-      root.style.setProperty('--text-main', '#EEF3ED');
-      root.style.setProperty('--border-main', '#34473C');
-      root.style.setProperty('--shadow-color', 'rgba(0, 0, 0, 0.22)');
-      root.style.setProperty('--muted-bg', '#223229');
+      root.style.setProperty('--bg-surface', '#1A1A1A');
+      root.style.setProperty('--text-main', '#FDFBF7');
+      root.style.setProperty('--border-main', '#FDFBF7');
+      root.style.setProperty('--shadow-color', '#FDFBF7');
+      root.style.setProperty('--muted-bg', '#0A0A0A');
     } else {
       root.style.setProperty('--bg-main', bg.light);
-      root.style.setProperty('--bg-surface', '#FFFEFA');
-      root.style.setProperty('--text-main', '#24332B');
-      root.style.setProperty('--border-main', '#E1E8DE');
-      root.style.setProperty('--shadow-color', 'rgba(37, 65, 49, 0.08)');
-      root.style.setProperty('--muted-bg', '#EAF0E8');
+      root.style.setProperty('--bg-surface', '#FFFFFF');
+      root.style.setProperty('--text-main', '#0A0A0A');
+      root.style.setProperty('--border-main', '#0A0A0A');
+      root.style.setProperty('--shadow-color', '#0A0A0A');
+      root.style.setProperty('--muted-bg', bg.light);
     }
 
     root.style.setProperty('--accent', accent.value);
@@ -89,7 +88,11 @@ export const ThemeProvider = ({ children }) => {
     [theme, updateTheme, resetTheme]
   );
 
-  return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+  return (
+    <ThemeContext.Provider value={value}>
+      {children}
+    </ThemeContext.Provider>
+  );
 };
 
 export const useTheme = () => {
