@@ -3,12 +3,12 @@ import { Maximize2, Minus, Plus } from 'lucide-react';
 import { layoutSection, sourceLabel, visibleSection, wrapLabel } from '../lib/conceptMap';
 
 const NODE_FILL = {
-  concept: '#E8F3FF',
-  definition: '#FFF4D6',
-  example: '#CFFFE1',
-  formula: '#EEE3FF',
-  process: '#FFE3DC',
-  fact: '#F1F1F1',
+  concept: 'var(--bg-surface)',
+  definition: 'var(--bg-subtle)',
+  example: 'var(--accent-soft)',
+  formula: 'var(--muted-bg)',
+  process: 'var(--muted-bg)',
+  fact: 'var(--bg-subtle)',
 };
 
 const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
@@ -70,22 +70,22 @@ const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
   const hasChildren = (nodeId) => (section?.edges || []).some((edge) => edge.from === nodeId);
 
   return (
-    <div className="rounded-xl border-2 overflow-hidden" style={{ borderColor: 'var(--border-main)', background: 'var(--bg-surface)' }}>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+    <div className="rounded-xl border overflow-hidden" style={{ borderColor: 'var(--border-main)', background: 'var(--bg-surface)' }}>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
         <p className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--text-main)' }}>
           {layout.nodes.length} nodes · {layout.edges.length} links
         </p>
         <div className="flex items-center gap-1">
-          <button type="button" className="p-2 rounded-lg border-2" style={{ borderColor: 'var(--border-main)' }} onClick={() => setZoom((value) => Math.max(0.5, Number((value - 0.1).toFixed(2))))} aria-label="Zoom out">
+          <button type="button" className="p-2 rounded-lg border" style={{ borderColor: 'var(--border-main)' }} onClick={() => setZoom((value) => Math.max(0.5, Number((value - 0.1).toFixed(2))))} aria-label="Zoom out">
             <Minus size={14} />
           </button>
           <span className="w-12 text-center text-xs font-bold" style={{ color: 'var(--text-main)' }}>{Math.round(zoom * 100)}%</span>
-          <button type="button" className="p-2 rounded-lg border-2" style={{ borderColor: 'var(--border-main)' }} onClick={() => setZoom((value) => Math.min(1.8, Number((value + 0.1).toFixed(2))))} aria-label="Zoom in">
+          <button type="button" className="p-2 rounded-lg border" style={{ borderColor: 'var(--border-main)' }} onClick={() => setZoom((value) => Math.min(1.8, Number((value + 0.1).toFixed(2))))} aria-label="Zoom in">
             <Plus size={14} />
           </button>
           <button
             type="button"
-            className="p-2 rounded-lg border-2"
+            className="p-2 rounded-lg border"
             style={{ borderColor: 'var(--border-main)' }}
             onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); setCollapsed([]); }}
             aria-label="Reset view"
@@ -113,7 +113,7 @@ const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
           >
             <defs>
               <marker id="concept-arrow" markerWidth="10" markerHeight="10" refX="8" refY="3" orient="auto" markerUnits="strokeWidth">
-                <path d="M0,0 L0,6 L9,3 z" fill="#0A0A0A" />
+                <path d="M0,0 L0,6 L9,3 z" fill="var(--text-main)" />
               </marker>
             </defs>
             <g transform={`translate(${pan.x} ${pan.y}) scale(${scale})`}>
@@ -123,7 +123,7 @@ const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
                   <path
                     d={`M ${edge.x1} ${edge.y1} C ${edge.mx} ${edge.y1}, ${edge.mx} ${edge.y2}, ${edge.x2} ${edge.y2}`}
                     fill="none"
-                    stroke="#0A0A0A"
+                    stroke="var(--text-main)"
                     strokeWidth={1.6}
                     markerEnd="url(#concept-arrow)"
                     opacity={0.75}
@@ -134,8 +134,8 @@ const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
                     textAnchor="middle"
                     fontSize={10}
                     fontWeight={700}
-                    fill="#5B5B5B"
-                    stroke="#FDFBF7"
+                    fill="var(--text-muted)"
+                    stroke="var(--bg-main)"
                     strokeWidth={3}
                     paintOrder="stroke"
                   >
@@ -163,9 +163,9 @@ const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
                     <rect
                       width={node.width}
                       height={node.height}
-                      rx={12}
+                      rx={16}
                       fill={NODE_FILL[node.kind] || NODE_FILL.concept}
-                      stroke="#0A0A0A"
+                      stroke="var(--text-main)"
                       strokeWidth={selected ? 4 : 2}
                     />
                     {wrapLabel(node.label).map((line, index, lines) => (
@@ -175,12 +175,12 @@ const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
                         y={26 + index * 14 - (lines.length - 1) * 5}
                         fontSize={12}
                         fontWeight={800}
-                        fill="#0A0A0A"
+                        fill="var(--text-main)"
                       >
                         {line}
                       </text>
                     ))}
-                    <text x={12} y={node.height - 10} fontSize={9} fontWeight={700} fill={node.source === 'document' ? '#1F6B3B' : '#8A4B00'}>
+                    <text x={12} y={node.height - 10} fontSize={9} fontWeight={700} fill={node.source === 'document' ? 'var(--text-muted)' : 'var(--text-main)'}>
                       {sourceLabel(node.source)}
                     </text>
                     {hasChildren(node.id) && (
@@ -188,8 +188,8 @@ const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
                         transform={`translate(${node.width - 16} ${node.height - 14})`}
                         onClick={(event) => { event.stopPropagation(); toggleCollapse(node.id); }}
                       >
-                        <circle r={9} fill="#FFFFFF" stroke="#0A0A0A" strokeWidth={1.5} />
-                        <text textAnchor="middle" y={3.5} fontSize={11} fontWeight={900} fill="#0A0A0A">
+                        <circle r={9} fill="var(--bg-surface)" stroke="var(--text-main)" strokeWidth={1.5} />
+                        <text textAnchor="middle" y={3.5} fontSize={11} fontWeight={900} fill="var(--text-main)">
                           {collapsedSet.has(node.id) ? '+' : '−'}
                         </text>
                       </g>
@@ -201,7 +201,7 @@ const ConceptMapCanvas = ({ section, selectedId, onSelect }) => {
           </svg>
         )}
       </div>
-      <p className="border-t-2 px-3 py-2 text-[11px]" style={{ borderColor: 'var(--border-main)', color: 'var(--text-main)' }}>
+      <p className="border-t px-3 py-2 text-[11px]" style={{ borderColor: 'var(--border-main)', color: 'var(--text-main)' }}>
         Drag to pan. Double-click a node, or use its +/− button, to collapse a branch. Select a node to read its evidence.
       </p>
     </div>

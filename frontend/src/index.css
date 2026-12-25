@@ -1,23 +1,87 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&family=DM+Sans:wght@400;500;600&family=Caveat:wght@500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Caveat:wght@500;600&display=swap');
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Fieldnotes design tokens — white/black canvas with a single lime highlighter accent. */
 :root {
+    color-scheme: light;
     --bg-main: #FFFFFF;
     --bg-surface: #FFFFFF;
+    --bg-subtle: #F6F7F4;
+    --bg-elevated: #FFFFFF;
     --text-main: #0A0A0A;
-    --border-main: #E5E5E5;
-    --shadow-color: #000000;
-    --muted-bg: #FFFFFF;
+    --text-muted: #5E615A;
+    --text-on-strong: #FFFFFF;
+    --text-on-accent: #0A0A0A;
+    --border-main: #DDE0D8;
+    --border-strong: #0A0A0A;
+    --shadow-color: rgba(10, 10, 10, 0.08);
+    --muted-bg: #F4F5F2;
     --accent: #B7F23D;
     --accent-hover: #A1D92B;
+    --accent-ink: #0A0A0A;
+    --accent-soft: #F2FBDD;
+    --accent-soft-strong: #E4F7BC;
+    --danger: #B42318;
+    --danger-soft: #F4EEEC;
+
+    /* Settings previews show both modes at once, so they use their own tokens. */
+    --preview-light-bg: #FFFFFF;
+    --preview-light-ink: #0A0A0A;
+    --preview-light-border: #DDE0D8;
+    --preview-dark-bg: #000000;
+    --preview-dark-ink: #FFFFFF;
+    --preview-dark-border: #2A2A2A;
+    --preview-accent: #B7F23D;
+
     --font-scale: 1;
+    --ui-radius-outer: 28px;
+    --ui-radius-inner: 18px;
+    --ui-radius-control: 14px;
+    --ui-radius-tag: 10px;
+    --ui-shadow: 0 18px 44px rgba(10, 10, 10, 0.06);
+    --ui-shadow-hover: 0 24px 56px rgba(10, 10, 10, 0.1);
+
+    --ui-space-1: 4px;
+    --ui-space-2: 8px;
+    --ui-space-3: 12px;
+    --ui-space-4: 16px;
+    --ui-space-5: 24px;
+    --ui-space-6: 32px;
+    --ui-space-7: 48px;
+    --ui-space-8: 64px;
+}
+
+[data-theme="dark"] {
+    color-scheme: dark;
+    --bg-main: #000000;
+    --bg-surface: #0C0C0C;
+    --bg-subtle: #121212;
+    --bg-elevated: #141414;
+    --text-main: #F6F6F1;
+    --text-muted: #A5A89F;
+    --text-on-strong: #0A0A0A;
+    --text-on-accent: #0A0A0A;
+    --border-main: #292929;
+    --border-strong: #F6F6F1;
+    --shadow-color: rgba(0, 0, 0, 0.55);
+    --muted-bg: #141414;
+    --accent: #B7F23D;
+    --accent-hover: #A1D92B;
+    --accent-ink: #0A0A0A;
+    --accent-soft: #1B2808;
+    --accent-soft-strong: #24350B;
+    --danger: #FF8F85;
+    --danger-soft: #241110;
+    --ui-shadow: 0 22px 52px rgba(0, 0, 0, 0.55);
+    --ui-shadow-hover: 0 28px 64px rgba(0, 0, 0, 0.65);
 }
 
 html {
     font-size: calc(16px * var(--font-scale, 1));
+    scroll-behavior: smooth;
 }
 
 body {
@@ -27,136 +91,86 @@ body {
     -moz-osx-font-smoothing: grayscale;
     background: var(--bg-main);
     color: var(--text-main);
-    transition: background-color 0.3s ease, color 0.3s ease;
+    line-height: 1.55;
+    letter-spacing: -0.011em;
+    transition: background-color 0.25s ease, color 0.25s ease;
 }
 
 h1, h2, h3, h4, h5, h6 {
-    font-family: 'Outfit', sans-serif;
-    font-weight: 900;
-    letter-spacing: -0.02em;
+    font-family: 'Outfit', 'DM Sans', sans-serif;
+    font-weight: 700;
+    letter-spacing: -0.035em;
     color: var(--text-main);
 }
 
+h1 { line-height: 1.06; }
+h2, h3 { line-height: 1.18; }
+
+a { color: inherit; }
+
+::selection {
+    background: var(--accent);
+    color: var(--accent-ink);
+}
+
+:focus-visible {
+    outline: 2px solid var(--text-main);
+    outline-offset: 2px;
+    box-shadow: 0 0 0 5px var(--accent-soft-strong);
+    border-radius: var(--ui-radius-control);
+}
+
 code {
-  font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
+    font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
 }
 
-/* Handwritten accent, reserved for small annotations in the study notes. */
+/* Handwritten accent, reserved for small annotations in study notes. */
 .summary-doc__accent {
-  font-family: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
+    font-family: 'Caveat', 'Segoe Print', 'Bradley Hand', cursive;
 }
 
-[data-reduce-motion="true"] * {
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after {
     animation: none !important;
     transition: none !important;
 }
 
-/* Dark mode overrides for hardcoded Tailwind arbitrary values */
-[data-theme="dark"] .text-\[\#0A0A0A\] {
-    color: #FDFBF7;
+input::placeholder,
+textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 0.72;
 }
 
-[data-theme="dark"] .bg-white {
-    background-color: #1A1A1A;
-    color: #FDFBF7;
-}
-
-[data-theme="dark"] .border-\[\#0A0A0A\] {
-    border-color: #FDFBF7;
-}
-
-[data-theme="dark"] .bg-\[\#FDFBF7\] {
-    background-color: #0F0E0C;
-    color: #FDFBF7;
-}
-
-/* Card class explicit override for dark mode readability - cards keep dark text/bg for good contrast within */
-[data-theme="dark"] .card {
-    background: #1A1A1A;
-    color: #FDFBF7;
-    box-shadow: 4px 4px 0px #FDFBF7;
-}
-
-[data-theme="dark"] .card:hover {
-    box-shadow: 6px 6px 0px #FDFBF7;
-}
-
-[data-theme="dark"] .input-field {
-    background: #1A1A1A;
-    color: #FDFBF7;
-    border-color: #FDFBF7;
-}
-
-[data-theme="dark"] .input-field:focus {
-    box-shadow: 4px 4px 0px #FDFBF7;
-}
-
-[data-theme="dark"] .btn-secondary {
-    background: #1A1A1A;
-    color: #FDFBF7;
-    box-shadow: 4px 4px 0px #FDFBF7;
-}
-
-[data-theme="dark"] .btn-secondary:hover {
-    box-shadow: 6px 6px 0px #FDFBF7;
-}
-
-[data-theme="dark"] .btn-primary {
-    box-shadow: 4px 4px 0px #FDFBF7;
-}
-
-[data-theme="dark"] .btn-primary:hover {
-    box-shadow: 6px 6px 0px #FDFBF7;
-}
-
-[data-theme="dark"] .neo-shadow {
-    box-shadow: 4px 4px 0px #FDFBF7;
-}
-
-[data-theme="dark"] .neo-shadow-lg {
-    box-shadow: 6px 6px 0px #FDFBF7;
+option {
+    background: var(--bg-surface);
+    color: var(--text-main);
 }
 
 @layer utilities {
-    .neo-shadow {
-        box-shadow: 4px 4px 0px var(--shadow-color);
-    }
-    .neo-shadow-lg {
-        box-shadow: 6px 6px 0px var(--shadow-color);
-    }
-    .neo-shadow-none {
-        box-shadow: 0px 0px 0px var(--shadow-color);
-    }
+    .neo-shadow { box-shadow: var(--ui-shadow); }
+    .neo-shadow-lg { box-shadow: var(--ui-shadow); }
+    .neo-shadow-none { box-shadow: none; }
+
     .bg-app { background: var(--bg-main); }
     .bg-surface { background: var(--bg-surface); }
     .text-app { color: var(--text-main); }
     .border-app { border-color: var(--border-main); }
-    .accent-bg { background: var(--accent); }
-    .accent-text { color: var(--accent); }
-    .noise-overlay {
-        position: relative;
-    }
-    .noise-overlay::before {
-        content: '';
-        position: absolute;
-        top: 0;
-        left: 0;
-        width: 100%;
-        height: 100%;
-        opacity: 0.05;
-        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
-        pointer-events: none;
-    }
+    .accent-bg { background: var(--accent); color: var(--accent-ink); }
+    .accent-text { color: var(--accent-hover); }
+
+    .noise-overlay { position: relative; }
 }
 
 @layer base {
-    * {
-        border-color: var(--border-main);
-    }
+    * { border-color: var(--border-main); }
+    [data-debug-wrapper="true"] { display: contents !important; }
 }
 
-@layer base {
-    [data-debug-wrapper="true"] {
-        display: contents !important;
+@media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
     }
 }

@@ -103,8 +103,8 @@ const Tests = () => {
     <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
       <div className="max-w-6xl mx-auto px-4 py-8 md:px-8">
         <div className="mb-6">
-          <h1 className="text-4xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>Tests</h1>
-          <p className="text-sm mt-1 text-[#0A0A0A]/80">Quizzes, timed mock exams, previous attempts and your performance in one place.</p>
+          <h1 className="text-4xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>Tests</h1>
+          <p className="text-sm mt-1 text-[color:var(--text-muted)]">Quizzes, timed mock exams, previous attempts and your performance in one place.</p>
         </div>
 
         <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Tests sections">
@@ -118,11 +118,11 @@ const Tests = () => {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setTab(tab.key)}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border-2 text-sm font-bold"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border text-sm font-bold"
                 style={{
                   borderColor: 'var(--border-main)',
                   background: selected ? 'var(--accent)' : 'var(--bg-surface)',
-                  color: selected ? '#FDFBF7' : 'var(--text-main)',
+                  color: selected ? 'var(--accent-ink)' : 'var(--text-main)',
                 }}
                 data-testid={`tests-tab-${tab.key}`}
               >
@@ -134,7 +134,7 @@ const Tests = () => {
 
         {activeTab === 'quizzes' && (
           <div data-testid="tests-quizzes">
-            <p className="text-sm mb-4 rounded-xl border-2 px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+            <p className="text-sm mb-4 rounded-xl border px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
               Generate a quiz from your documents, choose the topic and difficulty, then answer and review explanations. Quiz progress is kept if you leave this page.
             </p>
             <Quiz embedded enableDraft />
@@ -152,7 +152,7 @@ const Tests = () => {
             {loading ? (
               <p className="text-sm font-semibold">Loading previous attempts...</p>
             ) : error ? (
-              <div className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
+              <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
                 <p className="text-sm font-semibold">{error}</p>
                 <button type="button" onClick={loadData} className="underline text-sm font-bold mt-2">Try again</button>
               </div>
@@ -161,7 +161,7 @@ const Tests = () => {
             ) : (
               <ul className="space-y-2">
                 {combinedAttempts.map((item) => (
-                  <li key={`${item.kind}-${item.id}`} className="rounded-xl border-2 px-4 py-3 flex flex-wrap items-center justify-between gap-3" style={{ borderColor: 'var(--border-main)' }}>
+                  <li key={`${item.kind}-${item.id}`} className="rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div>
                       <p className="font-bold flex items-center gap-2">
                         <span className="badge">{item.kind === 'mock' ? 'Mock exam' : 'Quiz'}</span>
@@ -190,9 +190,9 @@ const Tests = () => {
             {reviewError && <p className="text-sm font-semibold">{reviewError}</p>}
 
             {review && (
-              <div className="rounded-xl border-2 p-4 space-y-3" style={{ borderColor: 'var(--border-main)' }} data-testid="attempt-review-panel">
+              <div className="rounded-xl border p-4 space-y-3" style={{ borderColor: 'var(--border-main)' }} data-testid="attempt-review-panel">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                  <h2 className="text-xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>
                     {review.exam_title || 'Quiz attempt review'}
                   </h2>
                   <button type="button" className="btn-secondary py-2 px-4 text-sm" onClick={() => setReview(null)}>Close review</button>
@@ -210,7 +210,7 @@ const Tests = () => {
                 )}
                 <div className="space-y-2">
                   {(review.questions || []).map((row, index) => (
-                    <div key={index} className="rounded-lg border-2 p-3" style={{ borderColor: 'var(--border-main)' }}>
+                    <div key={index} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                       <div className="flex items-start gap-2">
                         {row.is_correct ? <CheckCircle2 className="w-4 h-4 mt-1" /> : <XCircle className="w-4 h-4 mt-1" />}
                         <div className="flex-1 text-sm">
@@ -235,21 +235,21 @@ const Tests = () => {
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
-                    <p className="text-xs font-black uppercase">Quiz attempts</p>
-                    <p className="text-3xl font-black mt-1">{quizAttempts.length}</p>
+                  <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
+                    <p className="text-xs font-bold uppercase">Quiz attempts</p>
+                    <p className="text-3xl font-bold mt-1">{quizAttempts.length}</p>
                   </div>
-                  <div className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
-                    <p className="text-xs font-black uppercase">Mock exams completed</p>
-                    <p className="text-3xl font-black mt-1">{mockCompleted.length}</p>
+                  <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
+                    <p className="text-xs font-bold uppercase">Mock exams completed</p>
+                    <p className="text-3xl font-bold mt-1">{mockCompleted.length}</p>
                   </div>
-                  <div className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
-                    <p className="text-xs font-black uppercase">Average mock score</p>
-                    <p className="text-3xl font-black mt-1">{averageMock}%</p>
+                  <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
+                    <p className="text-xs font-bold uppercase">Average mock score</p>
+                    <p className="text-3xl font-bold mt-1">{averageMock}%</p>
                   </div>
                 </div>
-                <div className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
-                  <h2 className="font-black mb-2">Quiz performance</h2>
+                <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
+                  <h2 className="font-bold mb-2">Quiz performance</h2>
                   {performance?.weak_topics?.length > 0 ? (
                     <div className="flex flex-wrap gap-2">
                       {performance.weak_topics.map((topic) => (
@@ -264,8 +264,8 @@ const Tests = () => {
                   )}
                 </div>
                 {mockCompleted.length > 0 && (
-                  <div className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
-                    <h2 className="font-black mb-2">Recent mock exam scores</h2>
+                  <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
+                    <h2 className="font-bold mb-2">Recent mock exam scores</h2>
                     <ul className="space-y-1 text-sm">
                       {mockCompleted.slice(0, 8).map((item) => (
                         <li key={item.id} className="flex justify-between gap-2">

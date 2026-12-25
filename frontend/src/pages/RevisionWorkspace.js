@@ -253,7 +253,7 @@ const RevisionWorkspace = () => {
         </Link>
 
         <div className="mb-5">
-          <h1 className="text-4xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>Study workspace</h1>
+          <h1 className="text-4xl font-bold" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>Study workspace</h1>
           <p className="text-sm mt-1" style={{ color: 'var(--text-main)' }}>
             One document and topic stay selected while you move between tools.
           </p>
@@ -281,11 +281,11 @@ const RevisionWorkspace = () => {
                 role="tab"
                 aria-selected={selected}
                 onClick={() => setTab(tab.key)}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border-2 text-sm font-bold"
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border text-sm font-bold"
                 style={{
                   borderColor: 'var(--border-main)',
                   background: selected ? 'var(--accent)' : 'var(--bg-surface)',
-                  color: selected ? '#FDFBF7' : 'var(--text-main)',
+                  color: selected ? 'var(--accent-ink)' : 'var(--text-main)',
                 }}
               >
                 <Icon size={14} /> {tab.label}
@@ -307,11 +307,11 @@ const RevisionWorkspace = () => {
                       type="button"
                       onClick={() => generateSummary(type)}
                       disabled={loadingSummary || loadingSummaries}
-                      className="px-3 py-2 rounded-xl border-2 text-sm font-bold"
+                      className="px-3 py-2 rounded-xl border text-sm font-bold"
                       style={{
                         borderColor: 'var(--border-main)',
                         background: active ? 'var(--accent)' : 'var(--bg-surface)',
-                        color: active ? '#FDFBF7' : 'var(--text-main)',
+                        color: active ? 'var(--accent-ink)' : 'var(--text-main)',
                       }}
                     >
                       {type.replace('_', ' ')}
@@ -323,7 +323,7 @@ const RevisionWorkspace = () => {
               {loadingSummaries ? (
                 <p className="text-sm" style={{ color: 'var(--text-main)' }}>Loading saved summaries...</p>
               ) : summaryError ? (
-                <div className="rounded-xl border-2 px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                   <p>{summaryError}</p>
                   <button type="button" onClick={() => { loadSummaries(); }} className="underline font-bold mt-2 inline-flex items-center gap-1">
                     <RefreshCw size={12} /> Try again
@@ -332,7 +332,7 @@ const RevisionWorkspace = () => {
               ) : loadingSummary ? (
                 <p className="text-sm" style={{ color: 'var(--text-main)' }}>Generating summary...</p>
               ) : summary ? (
-                <div className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
                   <p className="text-xs mb-2 inline-flex items-center gap-1" style={{ color: 'var(--text-main)' }}>
                     <CheckCircle2 size={12} /> Saved {String(summary.summary_type || '').replace('_', ' ')} summary
                   </p>
@@ -349,7 +349,7 @@ const RevisionWorkspace = () => {
           {activeTab === 'map' && (
             <div className="card">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <h2 className="text-xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>Concept maps</h2>
+                <h2 className="text-xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>Concept maps</h2>
                 <button type="button" className="btn-primary py-2 px-4 text-sm inline-flex items-center gap-1" onClick={generateMap} disabled={generatingMap}>
                   {generatingMap ? <Loader2 size={14} className="animate-spin" /> : <Network size={14} />}
                   {generatingMap ? 'Building...' : 'Generate map'}
@@ -363,7 +363,7 @@ const RevisionWorkspace = () => {
                     const linked = isEvidenceLinked(map);
                     return (
                       <li key={map.id}>
-                        <Link to={`/concept-maps/${map.id}`} className="flex items-center justify-between rounded-xl border-2 px-3 py-2 text-sm font-bold" style={{ borderColor: 'var(--border-main)' }}>
+                        <Link to={`/concept-maps/${map.id}`} className="flex items-center justify-between rounded-xl border px-3 py-2 text-sm font-bold" style={{ borderColor: 'var(--border-main)' }}>
                           <span>
                             {map.title}
                             {!linked && (
@@ -385,7 +385,7 @@ const RevisionWorkspace = () => {
           {activeTab === 'flashcards' && (
             <div className="card" data-testid="workspace-flashcards">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <h2 className="text-xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>Flashcards</h2>
+                <h2 className="text-xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>Flashcards</h2>
                 <Link to="/flashcards" className="btn-secondary py-2 px-4 text-sm">All flashcard sets</Link>
               </div>
               <p className="text-sm mb-3" style={{ color: 'var(--text-main)' }}>
@@ -411,7 +411,7 @@ const RevisionWorkspace = () => {
                 </p>
               )}
               {flashcardState && (
-                <div className="mb-4 rounded-xl border-2 px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="mb-4 rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                   {flashcardState.count ? (
                     <span>
                       {flashcardState.count} cards created.{' '}
@@ -425,7 +425,7 @@ const RevisionWorkspace = () => {
               {loadingFlashcards ? (
                 <p className="text-sm" style={{ color: 'var(--text-main)' }}>Loading saved flashcards...</p>
               ) : flashcardError ? (
-                <div className="rounded-xl border-2 px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                   <p>{flashcardError}</p>
                   <button type="button" onClick={() => { loadFlashcards(); }} className="underline font-bold mt-2 inline-flex items-center gap-1">
                     <RefreshCw size={12} /> Try again
@@ -437,7 +437,7 @@ const RevisionWorkspace = () => {
                 <ul className="space-y-2">
                   {flashcardSets.map((set) => (
                     <li key={set.id}>
-                      <Link to={`/flashcards?set=${set.id}`} className="flex items-center justify-between rounded-xl border-2 px-3 py-2 text-sm font-bold" style={{ borderColor: 'var(--border-main)' }}>
+                      <Link to={`/flashcards?set=${set.id}`} className="flex items-center justify-between rounded-xl border px-3 py-2 text-sm font-bold" style={{ borderColor: 'var(--border-main)' }}>
                         <span>{set.name || set.document_name || document.original_filename}</span>
                         <span className="text-xs font-normal">{Array.isArray(set.flashcards) ? set.flashcards.length : 0} cards →</span>
                       </Link>
@@ -462,7 +462,7 @@ const RevisionWorkspace = () => {
 
           {activeTab === 'revision' && (
             <div className="card">
-              <h2 className="text-xl font-black mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>Start a revision session</h2>
+              <h2 className="text-xl font-bold mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>Start a revision session</h2>
               <p className="text-sm mb-4" style={{ color: 'var(--text-main)' }}>
                 Name the topic you want to revise. An active session for this document and topic is reused, so a refresh does not create a duplicate.
               </p>

@@ -33,6 +33,7 @@ import LibrarySubject from './pages/LibrarySubject';
 import LibraryTopic from './pages/LibraryTopic';
 import LibraryAdminEditor from './pages/LibraryAdminEditor';
 import './App.css';
+import './premium.css';
 import { BACKEND_URL_ERROR } from './config/backend';
 
 const BackendConfigNotice = ({ message }) => (
@@ -41,18 +42,15 @@ const BackendConfigNotice = ({ message }) => (
     style={{ background: 'var(--bg-main)' }}
     data-testid="backend-config-error"
   >
-    <div className="w-full max-w-xl bg-white rounded-2xl border-2 border-[#0A0A0A] neo-shadow p-8">
-      <p className="text-xs font-bold uppercase tracking-[0.2em] text-[#FF5722]">Configuration error</p>
-      <h1
-        className="text-3xl font-black text-[#0A0A0A] mt-2 mb-3"
-        style={{ fontFamily: 'Outfit, sans-serif' }}
-      >
+    <div className="w-full max-w-xl bg-[var(--bg-surface)] rounded-[var(--ui-radius-outer)] border border-[color:var(--border-main)] p-8">
+      <p className="type-eyebrow">Configuration error</p>
+      <h1 className="text-3xl font-bold text-[color:var(--text-main)] mt-2 mb-3">
         The app cannot reach the backend
       </h1>
-      <p className="text-[#0A0A0A]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+      <p className="text-[color:var(--text-main)]">
         {message}
       </p>
-      <p className="text-sm text-[#0A0A0A]/70 mt-4">
+      <p className="text-sm text-[color:var(--text-muted)] mt-4">
         No API request was made and nothing was saved or lost — this is a build configuration problem,
         not a problem with your account or data.
       </p>
@@ -75,7 +73,16 @@ function App() {
     <ThemeProvider>
       <AuthProvider>
         <BrowserRouter>
-          <Toaster position="top-right" richColors />
+          <Toaster
+            position="top-right"
+            toastOptions={{
+              classNames: {
+                toast: 'app-toast',
+                success: 'app-toast--success',
+                error: 'app-toast--error',
+              },
+            }}
+          />
           <GlobalNotesWidget />
         <Routes>
           <Route path="/login" element={<Login />} />

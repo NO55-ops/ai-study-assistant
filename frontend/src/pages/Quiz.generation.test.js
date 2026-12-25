@@ -142,7 +142,7 @@ describe('quiz generation reliability', () => {
     // Answer the first question so the failed replacement has an answer to keep.
     await click(byTestId(container, 'question-0-option-1'));
     await flush();
-    expect(byTestId(container, 'question-0-option-1').className).toContain('bg-[#A2D2FF]');
+    expect(byTestId(container, 'question-0-option-1').className).toContain('bg-[var(--accent)]');
 
     await click(byTestId(container, 'new-quiz-btn'));
     await flush();
@@ -160,7 +160,7 @@ describe('quiz generation reliability', () => {
     expect(byTestId(container, 'quiz-card').textContent).toContain('What is 2+2?');
     expect(byTestId(container, 'quiz-card').textContent).not.toContain('What is 3+3?');
     // The answer the student had already selected is still selected.
-    expect(byTestId(container, 'question-0-option-1').className).toContain('bg-[#A2D2FF]');
+    expect(byTestId(container, 'question-0-option-1').className).toContain('bg-[var(--accent)]');
 
     // The generation guard is released, so the setup card can be used again.
     const generateButton = byTestId(container, 'generate-quiz-btn');
@@ -177,7 +177,7 @@ describe('quiz generation reliability', () => {
     expect(toast.success).toHaveBeenCalledWith('New quiz ready. Your previous quiz was replaced.');
     expect(byTestId(container, 'quiz-card').textContent).toContain('What is 3+3?');
     expect(byTestId(container, 'quiz-card').textContent).not.toContain('What is 2+2?');
-    expect(byTestId(container, 'question-0-option-1').className).not.toContain('bg-[#A2D2FF]');
+    expect(byTestId(container, 'question-0-option-1').className).not.toContain('bg-[var(--accent)]');
     expect(byTestId(container, 'quiz-setup-card')).toBeNull();
   });
 

@@ -183,10 +183,10 @@ const LibraryAdminEditor = () => {
 
   if (user && String(user.role || '').toLowerCase() !== 'admin') {
     return (
-      <div className="min-h-screen bg-[var(--bg-main)] px-4 py-10 text-[#0A0A0A]">
-        <div className="mx-auto max-w-4xl rounded-3xl border-2 border-[#0A0A0A] bg-[#FDFBF7] p-8 text-center shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
+      <div className="min-h-screen bg-[var(--bg-main)] px-4 py-10 text-[color:var(--text-main)]">
+        <div className="mx-auto max-w-4xl rounded-3xl border border-[color:var(--border-main)] bg-[var(--bg-subtle)] p-8 text-center shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
           <ShieldCheck className="mx-auto mb-3 h-8 w-8" />
-          <h1 className="text-3xl font-black">Admin access required</h1>
+          <h1 className="text-3xl font-bold">Admin access required</h1>
           <p className="mt-4">Only authenticated admins can edit shared Library content.</p>
         </div>
       </div>
@@ -195,8 +195,8 @@ const LibraryAdminEditor = () => {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[var(--bg-main)] px-4 py-10 text-[#0A0A0A]">
-        <div className="mx-auto max-w-6xl rounded-3xl border-2 border-[#0A0A0A] bg-[#FDFBF7] p-8 text-center shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
+      <div className="min-h-screen bg-[var(--bg-main)] px-4 py-10 text-[color:var(--text-main)]">
+        <div className="mx-auto max-w-6xl rounded-3xl border border-[color:var(--border-main)] bg-[var(--bg-subtle)] p-8 text-center shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
           Loading Library editor...
         </div>
       </div>
@@ -204,16 +204,16 @@ const LibraryAdminEditor = () => {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--bg-main)] px-4 py-10 text-[#0A0A0A]">
+    <div className="min-h-screen bg-[var(--bg-main)] px-4 py-10 text-[color:var(--text-main)]">
       <div className="mx-auto max-w-7xl space-y-6">
-        <div className="rounded-3xl border-2 border-[#0A0A0A] bg-[#FDFBF7] p-6 shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
+        <div className="rounded-3xl border border-[color:var(--border-main)] bg-[var(--bg-subtle)] p-6 shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
           <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#0A0A0A] bg-[#A2D2FF]">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[color:var(--border-main)] bg-[var(--accent-soft)]">
               <BookOpen className="h-6 w-6" strokeWidth={2.5} />
             </div>
             <div>
-              <p className="text-xs font-black uppercase tracking-[0.18em]">Admin</p>
-              <h1 className="text-3xl font-black">Library content editor</h1>
+              <p className="text-xs font-bold uppercase tracking-[0.18em]">Admin</p>
+              <h1 className="text-3xl font-bold">Library content editor</h1>
             </div>
           </div>
           <p className="max-w-2xl text-sm opacity-80">
@@ -222,13 +222,13 @@ const LibraryAdminEditor = () => {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
-          <aside className="rounded-3xl border-2 border-[#0A0A0A] bg-[#FDFBF7] p-4 shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
+          <aside className="rounded-3xl border border-[color:var(--border-main)] bg-[var(--bg-subtle)] p-4 shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
             <div className="mb-4">
-              <label className="mb-2 block text-xs font-black uppercase tracking-[0.12em]">Qualification</label>
+              <label className="mb-2 block text-xs font-bold uppercase tracking-[0.12em]">Qualification</label>
               <select
                 value={selection.qualificationSlug}
                 onChange={(event) => onSelectQualification(event.target.value)}
-                className="w-full rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2"
+                className="w-full rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2"
               >
                 {catalog.qualifications.map((item) => (
                   <option key={item.slug} value={item.slug}>{item.name}</option>
@@ -237,11 +237,11 @@ const LibraryAdminEditor = () => {
             </div>
 
             <div className="mb-4">
-              <label className="mb-2 block text-xs font-black uppercase tracking-[0.12em]">Subject</label>
+              <label className="mb-2 block text-xs font-bold uppercase tracking-[0.12em]">Subject</label>
               <select
                 value={selection.subjectSlug}
                 onChange={(event) => onSelectSubject(event.target.value)}
-                className="w-full rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2"
+                className="w-full rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2"
               >
                 {(qualification?.subjects || []).map((item) => (
                   <option key={item.slug} value={item.slug}>{item.name}</option>
@@ -250,11 +250,11 @@ const LibraryAdminEditor = () => {
             </div>
 
             <div className="mb-4">
-              <label className="mb-2 block text-xs font-black uppercase tracking-[0.12em]">Topic</label>
+              <label className="mb-2 block text-xs font-bold uppercase tracking-[0.12em]">Topic</label>
               <select
                 value={selection.topicSlug}
                 onChange={(event) => onSelectTopic(event.target.value)}
-                className="w-full rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2"
+                className="w-full rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2"
               >
                 {(subject?.topics || []).map((item) => (
                   <option key={item.slug} value={item.slug}>{item.title}</option>
@@ -263,11 +263,11 @@ const LibraryAdminEditor = () => {
             </div>
 
             <div>
-              <label className="mb-2 block text-xs font-black uppercase tracking-[0.12em]">Resource</label>
+              <label className="mb-2 block text-xs font-bold uppercase tracking-[0.12em]">Resource</label>
               <select
                 value={selection.resourceSlug}
                 onChange={(event) => setSelection((prev) => ({ ...prev, resourceSlug: event.target.value }))}
-                className="w-full rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2"
+                className="w-full rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2"
               >
                 {(topic?.resources || []).map((item) => (
                   <option key={item.slug} value={item.slug}>{item.title}</option>
@@ -276,30 +276,30 @@ const LibraryAdminEditor = () => {
             </div>
           </aside>
 
-          <div className="space-y-6 rounded-3xl border-2 border-[#0A0A0A] bg-[#FDFBF7] p-6 shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
+          <div className="space-y-6 rounded-3xl border border-[color:var(--border-main)] bg-[var(--bg-subtle)] p-6 shadow-[6px_6px_0px_rgba(0,0,0,0.9)]">
             <div className="grid gap-4 md:grid-cols-3">
               <div>
-                <label className="mb-2 block text-xs font-black uppercase tracking-[0.12em]">Title</label>
+                <label className="mb-2 block text-xs font-bold uppercase tracking-[0.12em]">Title</label>
                 <input
                   value={resourceForm.title}
                   onChange={(event) => setResourceForm((prev) => ({ ...prev, title: event.target.value }))}
-                  className="w-full rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2"
+                  className="w-full rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2"
                 />
               </div>
               <div>
-                <label className="mb-2 block text-xs font-black uppercase tracking-[0.12em]">Slug</label>
+                <label className="mb-2 block text-xs font-bold uppercase tracking-[0.12em]">Slug</label>
                 <input
                   value={resourceForm.slug}
                   onChange={(event) => setResourceForm((prev) => ({ ...prev, slug: event.target.value }))}
-                  className="w-full rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2"
+                  className="w-full rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2"
                 />
               </div>
               <div>
-                <label className="mb-2 block text-xs font-black uppercase tracking-[0.12em]">Status</label>
+                <label className="mb-2 block text-xs font-bold uppercase tracking-[0.12em]">Status</label>
                 <select
                   value={resourceForm.status}
                   onChange={(event) => setResourceForm((prev) => ({ ...prev, status: event.target.value }))}
-                  className="w-full rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2"
+                  className="w-full rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2"
                 >
                   <option value="draft">Draft</option>
                   <option value="published">Published</option>
@@ -309,11 +309,11 @@ const LibraryAdminEditor = () => {
             </div>
 
             <div>
-              <label className="mb-2 block text-xs font-black uppercase tracking-[0.12em]">Resource type</label>
+              <label className="mb-2 block text-xs font-bold uppercase tracking-[0.12em]">Resource type</label>
               <select
                 value={resourceForm.resource_type}
                 onChange={(event) => setResourceForm((prev) => ({ ...prev, resource_type: event.target.value }))}
-                className="w-full rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2 md:max-w-xs"
+                className="w-full rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2 md:max-w-xs"
               >
                 <option value="summary">Summary</option>
                 <option value="notes">Notes</option>
@@ -326,7 +326,7 @@ const LibraryAdminEditor = () => {
               </select>
             </div>
 
-            <div className="rounded-2xl border-2 border-[#0A0A0A] bg-white p-3">
+            <div className="rounded-2xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] p-3">
               <ReactQuill theme="snow" value={editorHtml} onChange={setEditorHtml} />
             </div>
 
@@ -334,7 +334,7 @@ const LibraryAdminEditor = () => {
               <button
                 type="button"
                 onClick={handleSave}
-                className="inline-flex items-center gap-2 rounded-xl border-2 border-[#0A0A0A] bg-[#FFD166] px-4 py-2 font-bold"
+                className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border-main)] bg-[var(--accent)] px-4 py-2 font-bold"
               >
                 <Save className="h-4 w-4" />
                 Save resource
@@ -342,7 +342,7 @@ const LibraryAdminEditor = () => {
               <button
                 type="button"
                 onClick={() => setStatus({ type: 'info', message: 'Preview is powered by the same HTML editor content.' })}
-                className="inline-flex items-center gap-2 rounded-xl border-2 border-[#0A0A0A] bg-[#F4F8FF] px-4 py-2 font-bold"
+                className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border-main)] bg-[var(--muted-bg)] px-4 py-2 font-bold"
               >
                 <Eye className="h-4 w-4" />
                 Preview
@@ -351,20 +351,20 @@ const LibraryAdminEditor = () => {
 
             {status.message && (
               <div
-                className={`rounded-2xl border-2 p-3 text-sm ${
+                className={`rounded-2xl border p-3 text-sm ${
                   status.type === 'error'
-                    ? 'border-red-700 bg-red-50 text-red-700'
+                    ? 'border-[color:var(--border-main)] bg-[var(--muted-bg)] text-[color:var(--danger)]'
                     : status.type === 'success'
-                      ? 'border-green-700 bg-green-50 text-green-700'
-                      : 'border-[#0A0A0A] bg-[#FFF5E6] text-[#0A0A0A]'
+                      ? 'border-[color:var(--border-main)] bg-[var(--accent-soft)] text-[color:var(--text-main)]'
+                      : 'border-[color:var(--border-main)] bg-[var(--muted-bg)] text-[color:var(--text-main)]'
                 }`}
               >
                 {status.message}
               </div>
             )}
 
-            <div className="rounded-2xl border-2 border-dashed border-[#0A0A0A] bg-[#FFF5E6] p-4 text-sm">
-              <div className="mb-2 flex items-center gap-2 font-black uppercase tracking-[0.12em]">
+            <div className="rounded-2xl border border-dashed border-[color:var(--border-main)] bg-[var(--muted-bg)] p-4 text-sm">
+              <div className="mb-2 flex items-center gap-2 font-bold uppercase tracking-[0.12em]">
                 <CheckCircle2 className="h-4 w-4" />
                 Preview
               </div>

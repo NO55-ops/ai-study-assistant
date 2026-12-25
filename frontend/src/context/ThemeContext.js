@@ -2,83 +2,98 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 
 const ThemeContext = createContext(null);
 
+const THEME_STORAGE_KEY = 'studyai_theme';
+
+// White / black canvas with a single lime accent. Legacy keys remain valid so
+// previously saved theme preferences keep working after the palette update.
+const LIME = { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' };
+
 const DEFAULT_THEME = {
   mode: 'light',
-  accent: 'orange', // Keep the legacy storage key so existing preferences remain compatible.
+  accent: 'lime',
   background: 'cream',
   fontSize: 'medium',
   reduceMotion: false,
 };
 
 export const ACCENT_COLORS = {
-  orange: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
-  // Legacy keys remain valid for users with previously saved preferences.
-  lavender: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
-  mint: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
-  butter: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
-  peach: { name: 'Lime Green', value: '#B7F23D', hover: '#A1D92B' },
+  lime: LIME,
+  orange: LIME,
+  lavender: LIME,
+  mint: LIME,
+  butter: LIME,
+  peach: LIME,
 };
+
+export const ACCENT_OPTIONS = [
+  {
+    key: 'lime',
+    ...LIME,
+    description: 'One highlighter accent for active tabs, primary buttons and progress.',
+  },
+];
 
 export const BACKGROUNDS = {
   cream: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
-  // Preserve old saved background keys while standardizing the surfaces.
   pure: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
   warm: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
   cool: { name: 'White / Black', light: '#FFFFFF', dark: '#000000' },
 };
 
 export const FONT_SIZES = {
-  small: { name: 'Small', scale: 0.9 },
-  medium: { name: 'Medium', scale: 1 },
-  large: { name: 'Large', scale: 1.1 },
+  small: { name: 'Small', description: 'Compact', scale: 0.9 },
+  medium: { name: 'Medium', description: 'Default', scale: 1 },
+  large: { name: 'Large', description: 'Easy reading', scale: 1.1 },
+};
+
+const normalizeTheme = (raw) => {
+  const saved = raw && typeof raw === 'object' ? raw : {};
+  return {
+    ...DEFAULT_THEME,
+    ...saved,
+    mode: saved.mode === 'dark' ? 'dark' : 'light',
+    // Every legacy accent key resolves to the single lime accent.
+    accent: 'lime',
+    background: Object.prototype.hasOwnProperty.call(BACKGROUNDS, saved.background) ? saved.background : 'cream',
+    fontSize: Object.prototype.hasOwnProperty.call(FONT_SIZES, saved.fontSize) ? saved.fontSize : 'medium',
+    reduceMotion: Boolean(saved.reduceMotion),
+  };
 };
 
 export const ThemeProvider = ({ children }) => {
   const [theme, setTheme] = useState(() => {
     try {
-      const stored = localStorage.getItem('studyai_theme');
-      return stored ? { ...DEFAULT_THEME, ...JSON.parse(stored) } : DEFAULT_THEME;
+      const stored = localStorage.getItem(THEME_STORAGE_KEY);
+      return stored ? normalizeTheme(JSON.parse(stored)) : DEFAULT_THEME;
     } catch {
       return DEFAULT_THEME;
     }
   });
 
-  const applyTheme = useCallback((t) => {
+  const applyTheme = useCallback((nextTheme) => {
     const root = document.documentElement;
-    const bg = BACKGROUNDS[t.background];
-    const accent = ACCENT_COLORS[t.accent];
-    const fontScale = FONT_SIZES[t.fontSize].scale;
-
-    if (t.mode === 'dark') {
-      root.style.setProperty('--bg-main', bg.dark);
-      root.style.setProperty('--bg-surface', '#090909');
-      root.style.setProperty('--text-main', '#FDFBF7');
-      root.style.setProperty('--border-main', '#303030');
-      root.style.setProperty('--shadow-color', '#000000');
-      root.style.setProperty('--muted-bg', '#111111');
-    } else {
-      root.style.setProperty('--bg-main', bg.light);
-      root.style.setProperty('--bg-surface', '#FFFFFF');
-      root.style.setProperty('--text-main', '#0A0A0A');
-      root.style.setProperty('--border-main', '#E5E5E5');
-      root.style.setProperty('--shadow-color', '#000000');
-      root.style.setProperty('--muted-bg', bg.light);
-    }
+    const accent = ACCENT_COLORS[nextTheme.accent] || LIME;
+    const fontSize = FONT_SIZES[nextTheme.fontSize] || FONT_SIZES.medium;
 
     root.style.setProperty('--accent', accent.value);
     root.style.setProperty('--accent-hover', accent.hover);
-    root.style.setProperty('--font-scale', fontScale);
-    root.setAttribute('data-theme', t.mode);
-    root.setAttribute('data-reduce-motion', t.reduceMotion ? 'true' : 'false');
+    root.style.setProperty('--accent-ink', '#0A0A0A');
+    root.style.setProperty('--font-scale', fontSize.scale);
+    root.setAttribute('data-theme', nextTheme.mode === 'dark' ? 'dark' : 'light');
+    root.setAttribute('data-reduce-motion', nextTheme.reduceMotion ? 'true' : 'false');
   }, []);
 
   useEffect(() => {
-    localStorage.setItem('studyai_theme', JSON.stringify(theme));
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(theme));
+    } catch {
+      // Ignore storage failures; the active session still uses the theme.
+    }
     applyTheme(theme);
   }, [theme, applyTheme]);
 
   const updateTheme = useCallback((updates) => {
-    setTheme((prev) => ({ ...prev, ...updates }));
+    setTheme((prev) => normalizeTheme({ ...prev, ...updates }));
   }, []);
 
   const resetTheme = useCallback(() => {

@@ -109,7 +109,7 @@ describe('quiz topic, retry and draft persistence', () => {
 
     await click(byTestId(container, 'retry-quiz-btn'));
     expect(byTestId(container, 'quiz-card')).not.toBeNull();
-    expect(byTestId(container, 'question-0-option-1').className).not.toContain('bg-[#A2D2FF]');
+    expect(byTestId(container, 'question-0-option-1').className).not.toContain('bg-[var(--accent)]');
     expect(aiService.generateQuiz).toHaveBeenCalledTimes(1);
   });
 
@@ -120,7 +120,7 @@ describe('quiz topic, retry and draft persistence', () => {
 
     await click(byTestId(container, 'generate-quiz-btn'));
     await click(byTestId(container, 'question-0-option-1'));
-    expect(byTestId(container, 'question-0-option-1').className).toContain('bg-[#A2D2FF]');
+    expect(byTestId(container, 'question-0-option-1').className).toContain('bg-[var(--accent)]');
 
     act(() => rendered.root.unmount());
     container.remove();
@@ -128,7 +128,7 @@ describe('quiz topic, retry and draft persistence', () => {
     container = rendered.container;
 
     expect(byTestId(container, 'quiz-card')).not.toBeNull();
-    expect(byTestId(container, 'question-0-option-1').className).toContain('bg-[#A2D2FF]');
+    expect(byTestId(container, 'question-0-option-1').className).toContain('bg-[var(--accent)]');
     expect(aiService.generateQuiz).toHaveBeenCalledTimes(1);
   });
 });

@@ -156,12 +156,12 @@ const KnowledgeGraph = () => {
         <div className="flex flex-col gap-6">
           <div className="card p-6 md:p-8">
             <div className="flex items-center gap-4 mb-6">
-              <div className="rounded-2xl border-2 border-[#0A0A0A] bg-[#CDB4DB] p-3 neo-shadow">
-                <MapIcon className="w-8 h-8 text-[#0A0A0A]" strokeWidth={2.5} />
+              <div className="rounded-2xl border border-[color:var(--border-main)] bg-[var(--accent-soft)] p-3 neo-shadow">
+                <MapIcon className="w-8 h-8 text-[color:var(--text-main)]" strokeWidth={2.5} />
               </div>
               <div>
-                <p className="text-xs uppercase tracking-[0.2em] text-[#0A0A0A]/70 font-bold">Knowledge graph</p>
-                <h1 className="text-3xl md:text-4xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                <p className="text-xs uppercase tracking-[0.2em] text-[color:var(--text-muted)] font-bold">Knowledge graph</p>
+                <h1 className="text-3xl md:text-4xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>
                   AI concept map builder
                 </h1>
               </div>
@@ -169,7 +169,7 @@ const KnowledgeGraph = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 " data-testid="knowledge-graph-form">
               <div className="md:col-span-2">
-                <label className="block text-xs font-black uppercase tracking-[0.18em] text-[#0A0A0A]/75 mb-2">Source document</label>
+                <label className="block text-xs font-bold uppercase tracking-[0.18em] text-[color:var(--text-muted)] mb-2">Source document</label>
                 <select value={selectedDocument} onChange={(e) => setSelectedDocument(e.target.value)} className="input-field">
                   <option value="">Choose a PDF or source document</option>
                   {documents.map((doc) => (
@@ -178,11 +178,11 @@ const KnowledgeGraph = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-black uppercase tracking-[0.18em] text-[#0A0A0A]/75 mb-2">Subject</label>
+                <label className="block text-xs font-bold uppercase tracking-[0.18em] text-[color:var(--text-muted)] mb-2">Subject</label>
                 <input value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Biology" className="input-field" />
               </div>
               <div>
-                <label className="block text-xs font-black uppercase tracking-[0.18em] text-[#0A0A0A]/75 mb-2">Topic</label>
+                <label className="block text-xs font-bold uppercase tracking-[0.18em] text-[color:var(--text-muted)] mb-2">Topic</label>
                 <input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Photosynthesis" className="input-field" />
               </div>
             </div>
@@ -206,16 +206,16 @@ const KnowledgeGraph = () => {
               <div className="card p-4 md:p-5">
                 <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.2em] text-[#0A0A0A]/70 font-bold">Current map</p>
-                    <h2 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>{graph.title || selectedDocumentInfo?.original_filename || 'Knowledge map'}</h2>
+                    <p className="text-xs uppercase tracking-[0.2em] text-[color:var(--text-muted)] font-bold">Current map</p>
+                    <h2 className="text-2xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>{graph.title || selectedDocumentInfo?.original_filename || 'Knowledge map'}</h2>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <div className="flex items-center gap-2 rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2">
-                      <Search className="w-4 h-4 text-[#0A0A0A]" />
+                    <div className="flex items-center gap-2 rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2">
+                      <Search className="w-4 h-4 text-[color:var(--text-main)]" />
                       <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search concepts" className="bg-transparent outline-none min-w-[160px] text-sm" />
                     </div>
-                    <div className="flex items-center gap-2 rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2">
-                      <Filter className="w-4 h-4 text-[#0A0A0A]" />
+                    <div className="flex items-center gap-2 rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2">
+                      <Filter className="w-4 h-4 text-[color:var(--text-main)]" />
                       <select value={filter} onChange={(e) => setFilter(e.target.value)} className="bg-transparent outline-none text-sm">
                         <option value="all">All</option>
                         <option value="foundation">Foundation</option>
@@ -223,8 +223,8 @@ const KnowledgeGraph = () => {
                         <option value="core">Core</option>
                       </select>
                     </div>
-                    <button onClick={() => handleZoom(0.12)} className="rounded-xl border-2 border-[#0A0A0A] bg-white p-2"><ZoomIn className="w-4 h-4" /></button>
-                    <button onClick={() => handleZoom(-0.12)} className="rounded-xl border-2 border-[#0A0A0A] bg-white p-2"><ZoomOut className="w-4 h-4" /></button>
+                    <button onClick={() => handleZoom(0.12)} className="rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] p-2"><ZoomIn className="w-4 h-4" /></button>
+                    <button onClick={() => handleZoom(-0.12)} className="rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] p-2"><ZoomOut className="w-4 h-4" /></button>
                   </div>
                 </div>
               </div>
@@ -233,7 +233,7 @@ const KnowledgeGraph = () => {
                 <div className="card overflow-hidden">
                   <div
                     ref={graphRef}
-                    className="relative h-[640px] w-full overflow-hidden rounded-2xl bg-[radial-gradient(circle_at_top,_rgba(205,180,219,0.35),_transparent_55%)]"
+                    className="relative h-[640px] w-full overflow-hidden rounded-2xl border border-[color:var(--border-main)] bg-[var(--bg-subtle)]"
                     onMouseDown={handlePointerDown}
                     onMouseMove={handlePointerMove}
                     onMouseUp={handlePointerUp}
@@ -247,8 +247,8 @@ const KnowledgeGraph = () => {
                           if (!sourceNode || !targetNode) return null;
                           return (
                             <g key={`${relationship.source}-${relationship.target}-${index}`}>
-                              <path d={`M ${sourceNode.x} ${sourceNode.y} C ${sourceNode.x + 80},${sourceNode.y - 25} ${targetNode.x - 80},${targetNode.y + 25} ${targetNode.x} ${targetNode.y}`} fill="none" stroke={relationship.type === 'depends_on' ? '#FF865E' : '#7DAE7E'} strokeWidth="2" strokeDasharray={relationship.evidence_type === 'inferred' ? '8 6' : '0'} />
-                              <circle cx={(sourceNode.x + targetNode.x) / 2} cy={(sourceNode.y + targetNode.y) / 2} r="3" fill="#0A0A0A" />
+                              <path d={`M ${sourceNode.x} ${sourceNode.y} C ${sourceNode.x + 80},${sourceNode.y - 25} ${targetNode.x - 80},${targetNode.y + 25} ${targetNode.x} ${targetNode.y}`} fill="none" stroke={relationship.type === 'depends_on' ? 'var(--text-main)' : 'var(--accent-hover)'} strokeWidth="2" strokeDasharray={relationship.evidence_type === 'inferred' ? '8 6' : '0'} />
+                              <circle cx={(sourceNode.x + targetNode.x) / 2} cy={(sourceNode.y + targetNode.y) / 2} r="3" fill="var(--text-main)" />
                             </g>
                           );
                         })}
@@ -259,13 +259,13 @@ const KnowledgeGraph = () => {
                               width="150"
                               height="70"
                               rx="16"
-                              fill={selectedNode?.id === node.id ? '#FFD166' : '#FDFBF7'}
-                              stroke="#0A0A0A"
+                              fill={selectedNode?.id === node.id ? 'var(--accent)' : 'var(--bg-subtle)'}
+                              stroke="var(--text-main)"
                               strokeWidth="2"
                               className="neo-shadow"
                             />
-                            <text x="75" y="30" textAnchor="middle" fontSize="14" fontWeight="700" fill="#0A0A0A">{node.name}</text>
-                            <text x="75" y="48" textAnchor="middle" fontSize="11" fill="#0A0A0A">{node.type}</text>
+                            <text x="75" y="30" textAnchor="middle" fontSize="14" fontWeight="700" fill={selectedNode?.id === node.id ? 'var(--accent-ink)' : 'var(--text-main)'}>{node.name}</text>
+                            <text x="75" y="48" textAnchor="middle" fontSize="11" fill={selectedNode?.id === node.id ? 'var(--accent-ink)' : 'var(--text-main)'}>{node.type}</text>
                           </g>
                         ))}
                       </g>
@@ -277,8 +277,8 @@ const KnowledgeGraph = () => {
                   <div className="card p-5">
                     <div className="flex items-center justify-between gap-4">
                       <div>
-                        <p className="text-xs uppercase tracking-[0.2em] text-[#0A0A0A]/70 font-bold">Selected concept</p>
-                        <h3 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>{selectedNode?.name || 'No concept selected'}</h3>
+                        <p className="text-xs uppercase tracking-[0.2em] text-[color:var(--text-muted)] font-bold">Selected concept</p>
+                        <h3 className="text-2xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>{selectedNode?.name || 'No concept selected'}</h3>
                       </div>
                       {selectedNode && (
                         <button onClick={() => handleAssess(selectedNode)} className="btn-secondary inline-flex items-center gap-2">
@@ -289,25 +289,25 @@ const KnowledgeGraph = () => {
                     </div>
 
                     {selectedNode ? (
-                      <div className="mt-5 space-y-4 text-sm text-[#0A0A0A]">
-                        <p><span className="font-black uppercase tracking-[0.14em] text-[#0A0A0A]/70">Definition</span><br />{selectedNode.definition}</p>
+                      <div className="mt-5 space-y-4 text-sm text-[color:var(--text-main)]">
+                        <p><span className="font-bold uppercase tracking-[0.14em] text-[color:var(--text-muted)]">Definition</span><br />{selectedNode.definition}</p>
                         <div>
-                          <p className="font-black uppercase tracking-[0.14em] text-[#0A0A0A]/70">Prerequisites</p>
+                          <p className="font-bold uppercase tracking-[0.14em] text-[color:var(--text-muted)]">Prerequisites</p>
                           <ul className="list-disc ml-5 mt-2 space-y-1">
                             {(selectedNode.prerequisites?.length ? selectedNode.prerequisites : ['Not specified']).map((item) => <li key={item}>{item}</li>)}
                           </ul>
                         </div>
                         <div>
-                          <p className="font-black uppercase tracking-[0.14em] text-[#0A0A0A]/70">Examples</p>
+                          <p className="font-bold uppercase tracking-[0.14em] text-[color:var(--text-muted)]">Examples</p>
                           <ul className="list-disc ml-5 mt-2 space-y-1">
                             {(selectedNode.examples?.length ? selectedNode.examples : ['No explicit examples in the current source']).map((item) => <li key={item}>{item}</li>)}
                           </ul>
                         </div>
                         <div>
-                          <p className="font-black uppercase tracking-[0.14em] text-[#0A0A0A]/70">Related topics</p>
+                          <p className="font-bold uppercase tracking-[0.14em] text-[color:var(--text-muted)]">Related topics</p>
                           <div className="flex flex-wrap gap-2 mt-2">
                             {(selectedNode.related_topics?.length ? selectedNode.related_topics : ['General topic']).map((item) => (
-                              <span key={item} className="rounded-full border-2 border-[#0A0A0A] bg-[#CDB4DB] px-2 py-1 text-xs font-semibold">{item}</span>
+                              <span key={item} className="rounded-[var(--ui-radius-tag)] border border-[color:var(--border-main)] bg-[var(--accent-soft)] px-2 py-1 text-xs font-semibold">{item}</span>
                             ))}
                           </div>
                         </div>
@@ -318,39 +318,39 @@ const KnowledgeGraph = () => {
                         </div>
                       </div>
                     ) : (
-                      <p className="mt-4 text-sm text-[#0A0A0A]/70">Select a concept node to view the explanation.</p>
+                      <p className="mt-4 text-sm text-[color:var(--text-muted)]">Select a concept node to view the explanation.</p>
                     )}
                   </div>
 
                   <div className="card p-5">
-                    <p className="text-xs uppercase tracking-[0.2em] text-[#0A0A0A]/70 font-bold">Quick assessment</p>
+                    <p className="text-xs uppercase tracking-[0.2em] text-[color:var(--text-muted)] font-bold">Quick assessment</p>
                     {assessment ? (
-                      <div className="mt-4 space-y-3 text-sm text-[#0A0A0A]">
-                        <p className="font-black text-base">{assessment.prompt}</p>
+                      <div className="mt-4 space-y-3 text-sm text-[color:var(--text-main)]">
+                        <p className="font-bold text-base">{assessment.prompt}</p>
                         {assessment.options && (
                           <ul className="list-disc ml-5 space-y-1">
                             {assessment.options.map((option) => <li key={option}>{option}</li>)}
                           </ul>
                         )}
                         <p><span className="font-bold">Difficulty:</span> {assessment.difficulty}</p>
-                        <p className="text-[#0A0A0A]/80"><span className="font-bold">Hint:</span> {assessment.explanation}</p>
+                        <p className="text-[color:var(--text-muted)]"><span className="font-bold">Hint:</span> {assessment.explanation}</p>
                       </div>
                     ) : (
-                      <p className="mt-3 text-sm text-[#0A0A0A]/70">Choose a concept and generate a short assessment to test understanding.</p>
+                      <p className="mt-3 text-sm text-[color:var(--text-muted)]">Choose a concept and generate a short assessment to test understanding.</p>
                     )}
                   </div>
 
                   <div className="card p-5">
-                    <p className="text-xs uppercase tracking-[0.2em] text-[#0A0A0A]/70 font-bold">Progress</p>
+                    <p className="text-xs uppercase tracking-[0.2em] text-[color:var(--text-muted)] font-bold">Progress</p>
                     <div className="mt-4 space-y-2">
                       {progress.length ? progress.map((entry) => (
-                        <div key={`${entry.concept_id}-${entry.updated_at}`} className="flex items-center justify-between rounded-xl border-2 border-[#0A0A0A] bg-white px-3 py-2">
-                          <span className="text-sm font-semibold text-[#0A0A0A]">{entry.concept_name || entry.concept_id}</span>
-                          <span className="inline-flex items-center gap-1 rounded-full bg-[#CDB4DB] px-2 py-1 text-[10px] font-black uppercase tracking-[0.12em] text-[#0A0A0A]">
+                        <div key={`${entry.concept_id}-${entry.updated_at}`} className="flex items-center justify-between rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-surface)] px-3 py-2">
+                          <span className="text-sm font-semibold text-[color:var(--text-main)]">{entry.concept_name || entry.concept_id}</span>
+                          <span className="inline-flex items-center gap-1 rounded-[var(--ui-radius-tag)] bg-[var(--accent-soft)] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[color:var(--text-main)]">
                             <CheckCircle2 className="w-3 h-3" />{entry.status}
                           </span>
                         </div>
-                      )) : <p className="text-sm text-[#0A0A0A]/70">No concept progress saved yet.</p>}
+                      )) : <p className="text-sm text-[color:var(--text-muted)]">No concept progress saved yet.</p>}
                     </div>
                   </div>
                 </div>
@@ -358,11 +358,11 @@ const KnowledgeGraph = () => {
             </>
           ) : (
             <div className="card p-10 text-center">
-              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border-2 border-[#0A0A0A] bg-[#FFD166] neo-shadow">
-                <MapIcon className="w-8 h-8 text-[#0A0A0A]" strokeWidth={2.5} />
+              <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl border border-[color:var(--border-main)] bg-[var(--accent)] neo-shadow">
+                <MapIcon className="w-8 h-8 text-[color:var(--text-main)]" strokeWidth={2.5} />
               </div>
-              <h3 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>No concept map yet</h3>
-              <p className="mt-3 text-[#0A0A0A]/75">Select a document and generate a map to reveal key concepts, dependencies, and revision prompts.</p>
+              <h3 className="text-2xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>No concept map yet</h3>
+              <p className="mt-3 text-[color:var(--text-muted)]">Select a document and generate a map to reveal key concepts, dependencies, and revision prompts.</p>
             </div>
           )}
         </div>

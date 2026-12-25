@@ -104,15 +104,15 @@ export const statusLabel = (status) => {
 export const statusColors = (status) => {
   switch (String(status || '').toLowerCase()) {
     case 'completed':
-      return { background: '#CFFFE1', borderColor: '#0A0A0A' };
+      return { background: 'var(--accent-soft)', borderColor: 'var(--border-main)' };
     case 'missed':
-      return { background: '#FFE3DC', borderColor: '#0A0A0A' };
+      return { background: 'var(--muted-bg)', borderColor: 'var(--accent-hover)' };
     case 'rescheduled':
-      return { background: '#FFF4D6', borderColor: '#0A0A0A' };
+      return { background: 'var(--bg-subtle)', borderColor: 'var(--border-main)' };
     case 'cancelled':
-      return { background: '#E5E5E5', borderColor: '#0A0A0A' };
+      return { background: 'var(--muted-bg)', borderColor: 'var(--border-main)' };
     default:
-      return { background: '#E8F3FF', borderColor: '#0A0A0A' };
+      return { background: 'var(--bg-surface)', borderColor: 'var(--border-main)' };
   }
 };
 

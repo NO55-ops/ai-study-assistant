@@ -87,8 +87,8 @@ const DocumentView = () => {
     return (
       <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--bg-main)' }}>
         <div className="text-center">
-          <div className="w-16 h-16 border-4 border-[#FF5722] border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="mt-4 text-[#0A0A0A] font-semibold">Loading document...</p>
+          <div className="spinner mx-auto"></div>
+          <p className="mt-4 text-[color:var(--text-main)] font-semibold">Loading document...</p>
         </div>
       </div>
     );
@@ -98,7 +98,7 @@ const DocumentView = () => {
     return (
       <div className="min-h-screen flex items-center justify-center" style={{ background: 'var(--bg-main)' }}>
         <div className="text-center">
-          <h2 className="text-2xl font-black text-[#0A0A0A]">Document not found</h2>
+          <h2 className="text-2xl font-bold text-[color:var(--text-main)]">Document not found</h2>
           <Link to="/documents" className="btn-primary mt-4 inline-block">
             Back to Documents
           </Link>
@@ -111,19 +111,19 @@ const DocumentView = () => {
     <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
       <div className="max-w-6xl mx-auto px-4 py-12">
         <div className="mb-8">
-          <Link to="/documents" className="text-sm font-semibold text-[#FF5722] underline mb-4 inline-block">
+          <Link to="/documents" className="text-sm font-semibold link-accent mb-4 inline-block">
             ← Back to Documents
           </Link>
-          <h1 className="text-5xl font-black text-[#0A0A0A] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
+          <h1 className="text-5xl font-bold text-[color:var(--text-main)] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
             {document.original_filename}
           </h1>
-          <p className="text-lg text-[#0A0A0A]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+          <p className="text-lg text-[color:var(--text-main)]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
             Uploaded {new Date(document.created_at).toLocaleDateString()}
           </p>
         </div>
 
         <div className="mb-4 max-w-md">
-          <label className="block text-sm font-bold text-[#0A0A0A]" htmlFor="document-flashcard-set-name">
+          <label className="block text-sm font-bold text-[color:var(--text-main)]" htmlFor="document-flashcard-set-name">
             Flashcard set name (optional)
             <input
               id="document-flashcard-set-name"
@@ -144,9 +144,9 @@ const DocumentView = () => {
             className="card text-center hover:-translate-y-2 transition-all cursor-pointer"
             data-testid="ask-tutor-btn"
           >
-            <Brain className="w-12 h-12 text-[#FF5722] mx-auto mb-3" strokeWidth={2.5} />
-            <h3 className="font-bold text-[#0A0A0A] mb-1">Ask AI Tutor</h3>
-            <p className="text-sm text-[#0A0A0A]">Get personalized help</p>
+            <Brain className="w-12 h-12 text-[color:var(--text-main)] mx-auto mb-3" strokeWidth={2.5} />
+            <h3 className="font-bold text-[color:var(--text-main)] mb-1">Ask AI Tutor</h3>
+            <p className="text-sm text-[color:var(--text-main)]">Get personalized help</p>
           </Link>
 
           <Link
@@ -154,9 +154,9 @@ const DocumentView = () => {
             className="card text-center hover:-translate-y-2 transition-all cursor-pointer"
             data-testid="generate-quiz-btn"
           >
-            <HelpCircle className="w-12 h-12 text-[#A2D2FF] mx-auto mb-3" strokeWidth={2.5} />
-            <h3 className="font-bold text-[#0A0A0A] mb-1">Generate Quiz</h3>
-            <p className="text-sm text-[#0A0A0A]">Test your knowledge</p>
+            <HelpCircle className="w-12 h-12 text-[color:var(--text-main)] mx-auto mb-3" strokeWidth={2.5} />
+            <h3 className="font-bold text-[color:var(--text-main)] mb-1">Generate Quiz</h3>
+            <p className="text-sm text-[color:var(--text-main)]">Test your knowledge</p>
           </Link>
 
           <button
@@ -171,20 +171,20 @@ const DocumentView = () => {
             }`}
             data-testid="generate-flashcards-btn"
           >
-            <Layers className="w-12 h-12 text-[#CDB4DB] mx-auto mb-3" strokeWidth={2.5} />
-            <h3 className="font-bold text-[#0A0A0A] mb-1">
+            <Layers className="w-12 h-12 text-[color:var(--text-main)] mx-auto mb-3" strokeWidth={2.5} />
+            <h3 className="font-bold text-[color:var(--text-main)] mb-1">
               {generatingFlashcards ? 'Creating flashcards...' : 'Create Flashcards'}
             </h3>
-            <p className="text-sm text-[#0A0A0A]">
+            <p className="text-sm text-[color:var(--text-main)]">
               {generatingFlashcards ? 'This can take a moment.' : 'Review key concepts'}
             </p>
           </button>
         </div>
 
-        <div className="mb-8 flex flex-wrap items-center gap-3 rounded-xl border-2 border-[#0A0A0A] bg-[#FDFBF7] px-5 py-4">
+        <div className="mb-8 flex flex-wrap items-center gap-3 rounded-xl border border-[color:var(--border-main)] bg-[var(--bg-subtle)] px-5 py-4">
           <div className="flex-1 min-w-[220px]">
-            <p className="font-bold text-[#0A0A0A]">Study workspace</p>
-            <p className="text-sm text-[#0A0A0A]/80">Keep this document open while you use the summary, concept map, flashcards, quiz, tutor and revision tools.</p>
+            <p className="font-bold text-[color:var(--text-main)]">Study workspace</p>
+            <p className="text-sm text-[color:var(--text-muted)]">Keep this document open while you use the summary, concept map, flashcards, quiz, tutor and revision tools.</p>
           </div>
           <Link to={`/documents/${id}/revise`} className="btn-primary py-2 px-4 text-sm" data-testid="start-revision-btn">
             Start revision →
@@ -193,18 +193,18 @@ const DocumentView = () => {
 
         {createdFlashcardSet && (
           <div
-            className={`mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border-2 border-[#0A0A0A] px-5 py-4 ${
-              createdSetIsEmpty ? 'bg-[#FFF4D6]' : 'bg-[#E8F7EE]'
+            className={`mb-8 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[color:var(--border-main)] px-5 py-4 ${
+              createdSetIsEmpty ? 'bg-[var(--muted-bg)]' : 'bg-[var(--accent-soft)]'
             }`}
             data-testid="flashcards-created-notice"
             role="status"
           >
             <div>
-              <p className="font-bold text-[#0A0A0A]">
+              <p className="font-bold text-[color:var(--text-main)]">
                 {createdSetIsEmpty ? 'No flashcards were created' : 'New flashcard set created'}
               </p>
               <p
-                className="text-sm text-[#0A0A0A]/80"
+                className="text-sm text-[color:var(--text-muted)]"
                 data-testid={createdSetIsEmpty ? 'flashcards-empty-state' : undefined}
               >
                 {createdSetIsEmpty
@@ -226,10 +226,10 @@ const DocumentView = () => {
 
         <div className="card" data-testid="summary-section">
           <div className="flex items-center justify-between mb-6">
-            <h2 className="text-3xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+            <h2 className="text-3xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>
               AI Summary
             </h2>
-            <Sparkles className="w-8 h-8 text-[#FFC857]" strokeWidth={2.5} />
+            <Sparkles className="w-8 h-8 text-[color:var(--text-main)]" strokeWidth={2.5} />
           </div>
 
           <div className="flex flex-wrap gap-3 mb-6">
@@ -238,10 +238,10 @@ const DocumentView = () => {
                 key={type}
                 onClick={() => generateSummary(type)}
                 disabled={loadingSummary}
-                className={`py-2 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold transition-all ${
+                className={`py-2 px-4 rounded-xl border border-[color:var(--border-main)] font-semibold transition-all ${
                   summaryType === type && summary
-                    ? 'bg-[#FF5722] text-[#FDFBF7] neo-shadow'
-                    : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                    ? 'bg-[var(--accent)] text-[color:var(--accent-ink)] neo-shadow'
+                    : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1 hover:neo-shadow'
                 }`}
                 data-testid={`summary-type-${type}-btn`}
               >
@@ -252,14 +252,14 @@ const DocumentView = () => {
 
           {loadingSummary && (
             <div className="text-center py-12">
-              <div className="w-12 h-12 border-4 border-[#FF5722] border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-              <p className="text-[#0A0A0A] font-semibold">Generating summary...</p>
+              <div className="spinner !h-12 !w-12 mx-auto mb-4" />
+              <p className="text-[color:var(--text-main)] font-semibold">Generating summary...</p>
             </div>
           )}
 
           {summary && !loadingSummary && (
             <div
-              className="bg-[#FDFBF7] rounded-xl border-2 border-[#0A0A0A] p-6 md:p-9"
+              className="bg-[var(--bg-subtle)] rounded-xl border border-[color:var(--border-main)] p-6 md:p-9"
               data-testid="summary-content"
               style={{ fontFamily: 'DM Sans, sans-serif' }}
             >
@@ -268,9 +268,9 @@ const DocumentView = () => {
           )}
 
           {!summary && !loadingSummary && (
-            <div className="text-center py-12 bg-[#FDFBF7] rounded-xl border-2 border-[#0A0A0A]" data-testid="no-summary-state">
-              <FileText className="w-16 h-16 text-[#0A0A0A] mx-auto mb-4 opacity-20" />
-              <p className="text-[#0A0A0A]">Select a summary type above to get started</p>
+            <div className="text-center py-12 bg-[var(--bg-subtle)] rounded-xl border border-[color:var(--border-main)]" data-testid="no-summary-state">
+              <FileText className="w-16 h-16 text-[color:var(--text-main)] mx-auto mb-4 opacity-20" />
+              <p className="text-[color:var(--text-main)]">Select a summary type above to get started</p>
             </div>
           )}
         </div>

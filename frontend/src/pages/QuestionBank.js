@@ -213,10 +213,10 @@ const QuestionBank = () => {
               type="button"
               disabled={disabled}
               onClick={() => update(option)}
-              className={`w-full text-left p-3 rounded-lg border-2 font-medium ${value === option ? 'bg-[#A2D2FF]' : 'bg-white'}`}
+              className={`w-full text-left p-3 rounded-lg border font-medium ${value === option ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-surface)]'}`}
               style={{ borderColor: 'var(--border-main)' }}
             >
-              <span className="font-black mr-2">{['A', 'B', 'C', 'D'][index]}.</span>{option}
+              <span className="font-bold mr-2">{['A', 'B', 'C', 'D'][index]}.</span>{option}
             </button>
           ))}
         </div>
@@ -231,7 +231,7 @@ const QuestionBank = () => {
               type="button"
               disabled={disabled}
               onClick={() => update(option)}
-              className={`px-5 py-3 rounded-lg border-2 font-bold ${value === option ? 'bg-[#A2D2FF]' : 'bg-white'}`}
+              className={`px-5 py-3 rounded-lg border font-bold ${value === option ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-surface)]'}`}
               style={{ borderColor: 'var(--border-main)' }}
             >
               {option}
@@ -268,20 +268,20 @@ const QuestionBank = () => {
       <div className="max-w-6xl mx-auto px-4 py-8 md:px-8">
         <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-4xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>Question bank</h1>
-            <p className="text-sm mt-1 text-[#0A0A0A]/80">Original practice questions across subjects, topics and difficulty levels.</p>
+            <h1 className="text-4xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>Question bank</h1>
+            <p className="text-sm mt-1 text-[color:var(--text-muted)]">Original practice questions across subjects, topics and difficulty levels.</p>
           </div>
           <Link to="/library" className="btn-secondary py-2 px-4 text-sm inline-flex items-center gap-1">
             <BookOpen size={14} /> Study Library
           </Link>
         </div>
 
-        <p className="text-xs mb-5 rounded-xl border-2 px-4 py-3" style={{ borderColor: 'var(--border-main)' }} data-testid="question-bank-source-note">
+        <p className="text-xs mb-5 rounded-xl border px-4 py-3" style={{ borderColor: 'var(--border-main)' }} data-testid="question-bank-source-note">
           {sourceNote || 'Original practice questions written for this app. They are not official examination-board or past-paper questions.'}
         </p>
 
         {error && (
-          <div className="rounded-xl border-2 p-4 mb-4" style={{ borderColor: 'var(--border-main)' }}>
+          <div className="rounded-xl border p-4 mb-4" style={{ borderColor: 'var(--border-main)' }}>
             <p className="text-sm font-semibold">{error}</p>
             <button type="button" onClick={loadBank} className="underline text-sm font-bold mt-2 inline-flex items-center gap-1">
               <RefreshCw size={12} /> Try again
@@ -291,7 +291,7 @@ const QuestionBank = () => {
 
         <div className="card mb-5">
           <div className="flex flex-wrap gap-2 mb-4">
-            <button type="button" onClick={() => { setSubject(''); setTopic(''); }} className={`px-3 py-2 rounded-xl border-2 text-xs font-bold ${!subject ? 'bg-[#A2D2FF]' : 'bg-white'}`} style={{ borderColor: 'var(--border-main)' }} data-testid="subject-all">
+            <button type="button" onClick={() => { setSubject(''); setTopic(''); }} className={`px-3 py-2 rounded-xl border text-xs font-bold ${!subject ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-surface)]'}`} style={{ borderColor: 'var(--border-main)' }} data-testid="subject-all">
               All subjects
             </button>
             {subjects.map((item) => (
@@ -299,7 +299,7 @@ const QuestionBank = () => {
                 key={item.subject}
                 type="button"
                 onClick={() => { setSubject(item.subject); setTopic(''); }}
-                className={`px-3 py-2 rounded-xl border-2 text-xs font-bold ${subject === item.subject ? 'bg-[#A2D2FF]' : 'bg-white'}`}
+                className={`px-3 py-2 rounded-xl border text-xs font-bold ${subject === item.subject ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-surface)]'}`}
                 style={{ borderColor: 'var(--border-main)' }}
                 data-testid={`subject-${item.subject}`}
               >
@@ -310,7 +310,7 @@ const QuestionBank = () => {
 
           {topics.length > 0 && (
             <div className="flex flex-wrap gap-2 mb-4">
-              <button type="button" onClick={() => setTopic('')} className={`px-3 py-1 rounded-lg border-2 text-xs font-semibold ${!topic ? 'bg-[#CDB4DB]' : 'bg-white'}`} style={{ borderColor: 'var(--border-main)' }}>
+              <button type="button" onClick={() => setTopic('')} className={`px-3 py-1 rounded-lg border text-xs font-semibold ${!topic ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-surface)]'}`} style={{ borderColor: 'var(--border-main)' }}>
                 All topics
               </button>
               {topics.map((item) => (
@@ -318,7 +318,7 @@ const QuestionBank = () => {
                   key={item.topic}
                   type="button"
                   onClick={() => setTopic(item.topic)}
-                  className={`px-3 py-1 rounded-lg border-2 text-xs font-semibold ${topic === item.topic ? 'bg-[#CDB4DB]' : 'bg-white'}`}
+                  className={`px-3 py-1 rounded-lg border text-xs font-semibold ${topic === item.topic ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-surface)]'}`}
                   style={{ borderColor: 'var(--border-main)' }}
                 >
                   {item.topic}
@@ -353,7 +353,7 @@ const QuestionBank = () => {
         <div className="card mb-5" data-testid="practice-panel">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="text-xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>Practice set</h2>
+              <h2 className="text-xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>Practice set</h2>
               <p className="text-sm">Build a short practice set from the current filters and check your answers.</p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -377,22 +377,22 @@ const QuestionBank = () => {
           {practiceQuestions && (
             <div className="mt-5 space-y-4" data-testid="practice-questions">
               {practiceResult && (
-                <div className="rounded-xl border-2 p-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="rounded-xl border p-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)' }}>
                   Score: {practiceResult.correct} / {practiceResult.total_questions} ({practiceResult.accuracy_percent}%)
                 </div>
               )}
               {practiceQuestions.map((question, index) => {
                 const row = resultById.get(question.id);
                 return (
-                  <div key={question.id} className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
+                  <div key={question.id} className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex items-start justify-between gap-2 mb-2">
                       <p className="font-bold">{index + 1}. {question.question}</p>
-                      {row && (row.is_correct ? <CheckCircle2 className="w-5 h-5 text-green-600" /> : <XCircle className="w-5 h-5 text-red-600" />)}
+                      {row && (row.is_correct ? <CheckCircle2 className="w-5 h-5 text-[color:var(--text-main)]" /> : <XCircle className="w-5 h-5 text-[color:var(--danger)]" />)}
                     </div>
                     <p className="text-xs mb-3 opacity-70">{question.subject} · {question.topic}{question.subtopic ? ` · ${question.subtopic}` : ''} · {question.difficulty} · {TYPE_LABELS[question.type] || question.type}</p>
                     {renderInput(question)}
                     {row && (
-                      <div className="mt-3 rounded-lg border-2 p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                      <div className="mt-3 rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                         <p><span className="font-semibold">Your answer:</span> {row.given_answer || 'No answer'}</p>
                         <p><span className="font-semibold">Correct answer:</span> {row.correct_answer}</p>
                         {row.explanation && <p className="mt-1 opacity-80">{row.explanation}</p>}
@@ -407,14 +407,14 @@ const QuestionBank = () => {
 
         <div className="mb-5">
           <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-            <h2 className="text-xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>Browse questions</h2>
+            <h2 className="text-xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>Browse questions</h2>
           </div>
           {filtered.length === 0 ? (
             <p className="text-sm">No questions match these filters.</p>
           ) : (
             <div className="space-y-3">
               {filtered.map((question) => (
-                <div key={question.id} className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
+                <div key={question.id} className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="font-bold">{question.question}</p>
@@ -430,7 +430,7 @@ const QuestionBank = () => {
                     </button>
                   </div>
                   {expanded[question.id] && (
-                    <div className="mt-3 rounded-lg border-2 p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
+                    <div className="mt-3 rounded-lg border p-3 text-sm" style={{ borderColor: 'var(--border-main)' }}>
                       <p><span className="font-semibold">Answer:</span> {question.correct_answer || question.answer || 'See explanation'}</p>
                       {question.explanation && <p className="mt-1 opacity-80">{question.explanation}</p>}
                     </div>
@@ -442,7 +442,7 @@ const QuestionBank = () => {
         </div>
 
         <div className="card" data-testid="saved-question-sets">
-          <h2 className="text-xl font-black mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>Saved question sets</h2>
+          <h2 className="text-xl font-bold mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>Saved question sets</h2>
           <p className="text-sm mb-3">Save the currently filtered questions as a reusable set.</p>
           <div className="flex flex-col sm:flex-row gap-2 mb-4">
             <input className="input-field flex-1" placeholder="Question set name" value={setName} maxLength={120} onChange={(event) => setSetName(event.target.value)} data-testid="question-set-name-input" />
@@ -457,7 +457,7 @@ const QuestionBank = () => {
           ) : (
             <ul className="space-y-2">
               {savedSets.map((set) => (
-                <li key={set.id} className="rounded-xl border-2 px-3 py-2 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border-main)' }}>
+                <li key={set.id} className="rounded-xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border-main)' }}>
                   <div>
                     <p className="font-bold text-sm">{set.name}</p>
                     <p className="text-xs">{Array.isArray(set.questions) ? set.questions.length : 0} questions{set.subject ? ` · ${set.subject}` : ''}</p>
@@ -482,17 +482,17 @@ const QuestionBank = () => {
             </ul>
           )}
           {openSavedSet && (
-            <div className="mt-5 rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }} data-testid="saved-question-set-panel">
+            <div className="mt-5 rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }} data-testid="saved-question-set-panel">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <div>
-                  <h3 className="text-lg font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>{openSavedSet.name}</h3>
+                  <h3 className="text-lg font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>{openSavedSet.name}</h3>
                   <p className="text-xs">{(openSavedSet.questions || []).length} questions{openSavedSet.subject ? ` · ${openSavedSet.subject}` : ''}</p>
                 </div>
                 <button type="button" className="btn-secondary py-1 px-3 text-xs" onClick={() => setOpenSavedSet(null)}>Close set</button>
               </div>
               <div className="space-y-3">
                 {(openSavedSet.questions || []).map((question, index) => (
-                  <div key={question.id || index} className="rounded-lg border-2 p-3" style={{ borderColor: 'var(--border-main)' }}>
+                  <div key={question.id || index} className="rounded-lg border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <p className="font-bold text-sm">{index + 1}. {question.question}</p>
                     <div className="flex flex-wrap gap-2 mt-2">
                       <button

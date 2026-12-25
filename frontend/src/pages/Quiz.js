@@ -633,13 +633,13 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
           {question.options.map((option, optIdx) => {
             const isSelected = givenAnswer === option;
             const isExpected = optIdx === expectedIndex;
-            let optionClass = 'bg-white text-[#0A0A0A] hover:bg-[#FDFBF7]';
+            let optionClass = 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:bg-[var(--bg-subtle)]';
             if (!showResults && isSelected) {
-              optionClass = 'bg-[#A2D2FF] text-[#0A0A0A] neo-shadow';
+              optionClass = 'bg-[var(--accent)] text-[color:var(--accent-ink)]';
             } else if (showResults && isExpected) {
-              optionClass = 'bg-green-200 text-[#0A0A0A]';
+              optionClass = 'bg-[var(--accent-soft)] text-[color:var(--text-main)]';
             } else if (showResults && isSelected && !isExpected) {
-              optionClass = 'bg-red-200 text-[#0A0A0A]';
+              optionClass = 'bg-[var(--muted-bg)] text-[color:var(--text-main)]';
             }
 
             return (
@@ -653,12 +653,12 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                 }}
                 disabled={showResults}
                 data-testid={`question-${index}-option-${optIdx}`}
-                className={`w-full text-left p-3 rounded-lg border-2 border-[#0A0A0A] font-medium transition-all ${optionClass}`}
+                className={`w-full text-left p-3 rounded-lg border border-[color:var(--border-main)] font-medium transition-all ${optionClass}`}
               >
                 <div className="flex items-center justify-between">
                   <span>{option}</span>
-                  {showResults && isExpected && <Check className="w-5 h-5 text-green-600" strokeWidth={3} />}
-                  {showResults && isSelected && !isExpected && <X className="w-5 h-5 text-red-600" strokeWidth={3} />}
+                  {showResults && isExpected && <Check className="w-5 h-5 text-[color:var(--text-main)]" strokeWidth={3} />}
+                  {showResults && isSelected && !isExpected && <X className="w-5 h-5 text-[color:var(--danger)]" strokeWidth={3} />}
                 </div>
               </button>
             );
@@ -682,7 +682,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
           data-testid={`question-${index}-text-input`}
         />
         {showResults && review && (
-          <p className="text-sm text-[#0A0A0A] mt-2">
+          <p className="text-sm text-[color:var(--text-main)] mt-2">
             <span className="font-semibold">Correct answer:</span> {review.correct_answer}
           </p>
         )}
@@ -724,13 +724,13 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
           )}
 
           <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-[#CDB4DB] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
-              <HelpCircle className="w-8 h-8 text-[#0A0A0A]" strokeWidth={2.5} />
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-[var(--accent-soft)] rounded-2xl border border-[color:var(--border-main)] neo-shadow mb-4">
+              <HelpCircle className="w-8 h-8 text-[color:var(--text-main)]" strokeWidth={2.5} />
             </div>
-            <h1 className="text-5xl font-black text-[#0A0A0A] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
+            <h1 className="text-5xl font-bold text-[color:var(--text-main)] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
               Quiz Generator
             </h1>
-            <p className="text-lg text-[#0A0A0A]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+            <p className="text-lg text-[color:var(--text-main)]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
               Test your knowledge with AI-generated quizzes
             </p>
           </div>
@@ -739,10 +739,10 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
             <div className="card mb-6" data-testid="quiz-setup-card">
               {quiz && (
                 <div
-                  className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 border-[#0A0A0A] bg-[#FFF4D6] px-4 py-3"
+                  className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[color:var(--border-main)] bg-[var(--muted-bg)] px-4 py-3"
                   data-testid="quiz-replace-notice"
                 >
-                  <p className="text-sm font-semibold text-[#0A0A0A]">
+                  <p className="text-sm font-semibold text-[color:var(--text-main)]">
                     Your current quiz stays available until the new one is ready.
                   </p>
                   <button
@@ -759,7 +759,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
               )}
               <div className="space-y-6">
                 <div>
-                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                  <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">
                     Select Documents
                   </label>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -768,10 +768,10 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                         key={doc.id}
                         onClick={() => toggleDoc(doc.id)}
                         data-testid={`doc-select-${doc.id}`}
-                        className={`p-4 rounded-xl border-2 border-[#0A0A0A] font-semibold text-left transition-all truncate ${
+                        className={`p-4 rounded-xl border border-[color:var(--border-main)] font-semibold text-left transition-all truncate ${
                           selectedDocs.includes(doc.id)
-                            ? 'bg-[#A2D2FF] text-[#0A0A0A] neo-shadow'
-                            : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                            ? 'bg-[var(--accent)] text-[color:var(--accent-ink)]'
+                            : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1 hover:neo-shadow'
                         }`}
                       >
                         {doc.original_filename}
@@ -781,7 +781,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                  <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">
                     Question Types
                   </label>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
@@ -790,10 +790,10 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                         key={type}
                         onClick={() => toggleQuestionType(type)}
                         data-testid={`type-${type}-btn`}
-                        className={`py-3 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold text-xs transition-all ${
+                        className={`py-3 px-4 rounded-xl border border-[color:var(--border-main)] font-semibold text-xs transition-all ${
                           questionTypes.includes(type)
-                            ? 'bg-[#CDB4DB] text-[#0A0A0A] neo-shadow'
-                            : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                            ? 'bg-[var(--accent-soft)] text-[color:var(--text-main)] neo-shadow'
+                            : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1 hover:neo-shadow'
                         }`}
                       >
                         {type.replace('_', ' ').toUpperCase()}
@@ -803,7 +803,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                 </div>
 
                 <div>
-                  <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Topic (optional)</label>
+                  <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">Topic (optional)</label>
                   <input
                     type="text"
                     value={topicInput}
@@ -817,17 +817,17 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
 
                 <div className="grid grid-cols-2 gap-6">
                   <div>
-                    <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">Difficulty</label>
+                    <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">Difficulty</label>
                     <div className="grid grid-cols-2 gap-2">
                       {difficulties.map((diff) => (
                         <button
                           key={diff}
                           onClick={() => setDifficulty(diff)}
                           data-testid={`difficulty-${diff}-btn`}
-                          className={`py-2 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold text-xs transition-all ${
+                          className={`py-2 px-4 rounded-xl border border-[color:var(--border-main)] font-semibold text-xs transition-all ${
                             difficulty === diff
-                              ? 'bg-[#FFC857] text-[#0A0A0A] neo-shadow'
-                              : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                              ? 'bg-[var(--accent-soft)] text-[color:var(--text-main)] neo-shadow'
+                              : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1 hover:neo-shadow'
                           }`}
                         >
                           {diff.toUpperCase()}
@@ -837,7 +837,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                   </div>
 
                   <div>
-                    <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                    <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">
                       Number of Questions
                     </label>
                     <input
@@ -849,7 +849,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                       className="input-field"
                       data-testid="num-questions-input"
                     />
-                    <p className="text-xs text-[#0A0A0A]/70 mt-2">3 to 8 questions per quiz.</p>
+                    <p className="text-xs text-[color:var(--text-muted)] mt-2">3 to 8 questions per quiz.</p>
                   </div>
                 </div>
 
@@ -870,7 +870,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                       : 'Generate Quiz'}
                 </button>
                 {generating && quiz && (
-                  <p className="text-sm text-[#0A0A0A]/70" data-testid="quiz-replace-loading">
+                  <p className="text-sm text-[color:var(--text-muted)]" data-testid="quiz-replace-loading">
                     Creating a new quiz. Your current quiz and results stay here until it is ready.
                     You can cancel once this request finishes.
                   </p>
@@ -885,8 +885,8 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                 <div className="card" data-testid={QUIZ.resultSummary}>
                   <div className="flex items-center justify-between mb-4">
                     <div>
-                      <p className="text-xs uppercase tracking-[0.2em] text-[#0A0A0A]/70">Your result</p>
-                      <h2 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                      <p className="text-xs uppercase tracking-[0.2em] text-[color:var(--text-muted)]">Your result</p>
+                      <h2 className="text-2xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>
                         {correctCount} of {totalQuestions} correct
                       </h2>
                     </div>
@@ -895,12 +895,12 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                     </span>
                   </div>
 
-                  <div className="h-3 bg-[#F2E8CF] border-2 border-[#0A0A0A] rounded-full overflow-hidden">
-                    <div className="h-full bg-[#3BB273]" style={{ width: `${Math.min(100, accuracyPercent)}%` }} />
+                  <div className="h-3 bg-[var(--muted-bg)] border border-[color:var(--border-main)] rounded-full overflow-hidden">
+                    <div className="h-full bg-[var(--accent)]" style={{ width: `${Math.min(100, accuracyPercent)}%` }} />
                   </div>
 
                   <div
-                    className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-semibold text-[#0A0A0A]"
+                    className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1 text-sm font-semibold text-[color:var(--text-main)]"
                     data-testid={QUIZ.answerBreakdown}
                   >
                     <span>{correctCount} correct</span>
@@ -908,7 +908,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                     <span>{unansweredCount} unanswered</span>
                   </div>
                   {unansweredCount > 0 && (
-                    <p className="text-xs text-[#0A0A0A]/70 mt-1">
+                    <p className="text-xs text-[color:var(--text-muted)] mt-1">
                       Unanswered questions are counted as incorrect.
                     </p>
                   )}
@@ -916,8 +916,8 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                   {weakTopics.length > 0 && (
                     <div className="mt-5" data-testid={QUIZ.weakTopics}>
                       <div className="flex items-center gap-2 mb-2">
-                        <AlertTriangle className="w-4 h-4 text-[#FF5722]" strokeWidth={2.5} />
-                        <p className="text-xs uppercase tracking-[0.15em] text-[#0A0A0A]/70">Topics to revise</p>
+                        <AlertTriangle className="w-4 h-4 text-[color:var(--text-main)]" strokeWidth={2.5} />
+                        <p className="text-xs uppercase tracking-[0.15em] text-[color:var(--text-muted)]">Topics to revise</p>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {weakTopics.map((topic) => (
@@ -930,22 +930,22 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                   )}
 
                   {showWeakTopicNote && (
-                    <p className="text-xs text-[#0A0A0A]/70 mt-5" data-testid={QUIZ.weakTopicsNote}>
+                    <p className="text-xs text-[color:var(--text-muted)] mt-5" data-testid={QUIZ.weakTopicsNote}>
                       This quiz has too few questions per topic to judge your strengths, so no
                       topics are flagged yet.
                     </p>
                   )}
 
-                  <div className="mt-5 border-t-2 border-[#0A0A0A]/10 pt-4">
+                  <div className="mt-5 border-t border-[color:var(--border-main)] pt-4">
                     {saveState === 'saved' && (
-                      <p className="text-sm text-[#0A0A0A]" data-testid={QUIZ.saveStatus}>
+                      <p className="text-sm text-[color:var(--text-main)]" data-testid={QUIZ.saveStatus}>
                         Saved to your progress history.
                       </p>
                     )}
 
                     {(saveState === 'unsaved' || saveState === 'local' || saveState === 'saving') && (
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                        <p className="text-sm text-[#0A0A0A]" data-testid={QUIZ.saveStatus}>
+                        <p className="text-sm text-[color:var(--text-main)]" data-testid={QUIZ.saveStatus}>
                           {saveState === 'saving'
                             ? 'Saving your result...'
                             : saveState === 'local'
@@ -972,7 +972,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
 
               <div className="card" data-testid="quiz-card">
                 <div className="flex items-center justify-between mb-6">
-                  <h2 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                  <h2 className="text-2xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>
                     Quiz Questions
                   </h2>
                   <span className="badge badge-butter">{questions.length} QUESTIONS</span>
@@ -982,33 +982,33 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
                   {questions.map((q, idx) => {
                     const review = reviewByIndex.get(idx);
                     return (
-                      <div key={idx} className="p-6 bg-[#FDFBF7] rounded-xl border-2 border-[#0A0A0A]" data-testid={`question-${idx}`}>
+                      <div key={idx} className="p-6 bg-[var(--bg-subtle)] rounded-xl border border-[color:var(--border-main)]" data-testid={`question-${idx}`}>
                         <div className="flex items-start gap-4 mb-4">
-                          <span className="flex-shrink-0 w-8 h-8 bg-[#FF5722] rounded-lg flex items-center justify-center text-[#FDFBF7] font-bold border-2 border-[#0A0A0A]">
+                          <span className="flex-shrink-0 w-8 h-8 bg-[var(--accent)] rounded-lg flex items-center justify-center text-[color:var(--accent-ink)] font-bold border border-[color:var(--border-main)]">
                             {idx + 1}
                           </span>
                           <div className="flex-1">
-                            <p className="font-semibold text-[#0A0A0A]">{q.question}</p>
+                            <p className="font-semibold text-[color:var(--text-main)]">{q.question}</p>
                             <div className="flex flex-wrap items-center gap-2 mt-2">
                               {q.topic && <span className="badge badge-mint">{q.topic}</span>}
-                              <span className="text-xs uppercase tracking-[0.1em] text-[#0A0A0A]/60">
+                              <span className="text-xs uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
                                 {String(q.type || '').replace('_', ' ')}
                               </span>
                             </div>
                           </div>
                           {showResults && review && (
                             review.is_correct
-                              ? <Check className="w-6 h-6 text-green-600 flex-shrink-0" strokeWidth={3} />
-                              : <X className="w-6 h-6 text-red-600 flex-shrink-0" strokeWidth={3} />
+                              ? <Check className="w-6 h-6 text-[color:var(--text-main)] flex-shrink-0" strokeWidth={3} />
+                              : <X className="w-6 h-6 text-[color:var(--danger)] flex-shrink-0" strokeWidth={3} />
                           )}
                         </div>
 
                         {renderAnswerInput(q, idx)}
 
                         {showResults && q.explanation && (
-                          <div className="mt-4 ml-12 p-4 bg-white rounded-lg border-2 border-[#0A0A0A]">
-                            <p className="text-sm font-semibold text-[#0A0A0A] mb-1">Explanation:</p>
-                            <p className="text-sm text-[#0A0A0A]">{q.explanation}</p>
+                          <div className="mt-4 ml-12 p-4 bg-[var(--bg-surface)] rounded-lg border border-[color:var(--border-main)]">
+                            <p className="text-sm font-semibold text-[color:var(--text-main)] mb-1">Explanation:</p>
+                            <p className="text-sm text-[color:var(--text-main)]">{q.explanation}</p>
                           </div>
                         )}
                       </div>
@@ -1054,7 +1054,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
               </div>
 
               {submitNotice && !showResults && (
-                <p className="text-sm font-semibold text-[#0A0A0A]" role="status" data-testid={QUIZ.submitNotice}>
+                <p className="text-sm font-semibold text-[color:var(--text-main)]" role="status" data-testid={QUIZ.submitNotice}>
                   {submitNotice}
                 </p>
               )}
@@ -1063,10 +1063,10 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
 
           {previousAttempts.length > 0 && !showResults && (
             <div className="card" data-testid="quiz-previous-attempts">
-              <h3 className="text-lg font-black text-[#0A0A0A] mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Previous quiz attempts</h3>
+              <h3 className="text-lg font-bold text-[color:var(--text-main)] mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Previous quiz attempts</h3>
               <ul className="space-y-2">
                 {previousAttempts.map((attempt) => (
-                  <li key={attempt.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border-2 px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
+                  <li key={attempt.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2" style={{ borderColor: 'var(--border-main)' }}>
                     <span className="text-sm">
                       {attempt.document_name || 'Quiz'} · {attempt.correct ?? 0}/{attempt.total_questions ?? 0} · {attempt.accuracy_percent ?? 0}%
                     </span>
@@ -1087,7 +1087,7 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
 
           {confirmReplaceOpen && (
             <div
-              className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0A0A]/50 px-4"
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
               role="dialog"
               aria-modal="true"
               aria-labelledby="quiz-replace-title"
@@ -1097,12 +1097,12 @@ const Quiz = ({ embedded = false, fixedDocumentId = null, topic = null, enableDr
               <div className="card w-full max-w-md">
                 <h2
                   id="quiz-replace-title"
-                  className="text-2xl font-black text-[#0A0A0A] mb-3"
+                  className="text-2xl font-bold text-[color:var(--text-main)] mb-3"
                   style={{ fontFamily: 'Outfit, sans-serif' }}
                 >
                   Replace this quiz?
                 </h2>
-                <p id="quiz-replace-description" className="text-[#0A0A0A]/80">
+                <p id="quiz-replace-description" className="text-[color:var(--text-muted)]">
                   Your current quiz, answers and results stay exactly as they are unless a new quiz
                   generates successfully. Nothing is replaced when a request fails.
                 </p>
