@@ -95,7 +95,7 @@ const StudyWorkspace = ({ document, title, subtitle, sessionType = 'study', chil
     display: 'block',
     margin: '0 auto',
     border: 'none',
-    background: '#ffffff',
+    background: 'var(--preview-light-bg)',
   };
 
   return (

@@ -254,8 +254,8 @@ const Flashcards = () => {
     return (
       <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--bg-main)' }}>
         <div className="text-center">
-          <div className="w-16 h-16 border-4 border-[#FF5722] border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="mt-4 text-[#0A0A0A] font-semibold">Loading flashcards...</p>
+          <div className="spinner mx-auto"></div>
+          <p className="mt-4 text-[color:var(--text-main)] font-semibold">Loading flashcards...</p>
         </div>
       </div>
     );
@@ -263,15 +263,15 @@ const Flashcards = () => {
 
   const createPanel = (
     <div className="card mb-6" data-testid="create-flashcard-set-card">
-      <h2 className="text-xl font-black text-[#0A0A0A] mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Create a new set</h2>
+      <h2 className="text-xl font-bold text-[color:var(--text-main)] mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Create a new set</h2>
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <label className="text-sm font-bold text-[#0A0A0A]">Document
+        <label className="text-sm font-bold text-[color:var(--text-main)]">Document
           <select className="input-field mt-1 w-full" value={newSetDocument} onChange={(event) => setNewSetDocument(event.target.value)} data-testid="flashcard-document-select">
             <option value="">Choose a document</option>
             {documents.map((doc) => <option key={doc.id} value={doc.id}>{doc.original_filename}</option>)}
           </select>
         </label>
-        <label className="text-sm font-bold text-[#0A0A0A]">Set name
+        <label className="text-sm font-bold text-[color:var(--text-main)]">Set name
           <input className="input-field mt-1 w-full" value={newSetName} maxLength={120} placeholder="e.g. Biology Unit 1" onChange={(event) => setNewSetName(event.target.value)} data-testid="flashcard-set-name-input" />
         </label>
         <div className="flex items-end">
@@ -289,11 +289,11 @@ const Flashcards = () => {
       <div className="min-h-screen noise-overlay px-4 py-10" style={{ background: 'var(--bg-main)' }}>
         <div className="max-w-4xl mx-auto">
           <div className="text-center mb-8">
-            <Layers className="w-24 h-24 text-[#0A0A0A] mx-auto mb-6 opacity-20" strokeWidth={1.5} />
-            <h2 className="text-3xl font-black text-[#0A0A0A] mb-4" style={{ fontFamily: 'Outfit, sans-serif' }}>
+            <Layers className="w-24 h-24 text-[color:var(--text-main)] mx-auto mb-6 opacity-20" strokeWidth={1.5} />
+            <h2 className="text-3xl font-bold text-[color:var(--text-main)] mb-4" style={{ fontFamily: 'Outfit, sans-serif' }}>
               No Flashcards Yet
             </h2>
-            <p className="text-[#0A0A0A]">Generate flashcards from your documents to get started</p>
+            <p className="text-[color:var(--text-main)]">Generate flashcards from your documents to get started</p>
           </div>
           {error && <p className="text-center text-sm font-semibold mb-4">{error}</p>}
           {createPanel}
@@ -314,19 +314,19 @@ const Flashcards = () => {
       >
         <div className="study-workspace__section">
           <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-[#FFC857] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
-              <Layers className="w-8 h-8 text-[#0A0A0A]" strokeWidth={2.5} />
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-[var(--accent-soft)] rounded-2xl border border-[color:var(--border-main)] neo-shadow mb-4">
+              <Layers className="w-8 h-8 text-[color:var(--text-main)]" strokeWidth={2.5} />
             </div>
-            <h1 className="text-5xl font-black text-[#0A0A0A] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
+            <h1 className="text-5xl font-bold text-[color:var(--text-main)] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
               Flashcards
             </h1>
-            <p className="text-lg text-[#0A0A0A]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+            <p className="text-lg text-[color:var(--text-main)]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
               Review and master key concepts
             </p>
           </div>
 
           <div className="card mb-6">
-            <label className="block text-sm font-bold text-[#0A0A0A] mb-2 uppercase tracking-wide">Select Set</label>
+            <label className="block text-sm font-bold text-[color:var(--text-main)] mb-2 uppercase tracking-wide">Select Set</label>
             <div className="flex flex-col md:flex-row gap-3 md:items-center">
               <select
                 value={selectedSet?.id || ''}
@@ -359,7 +359,7 @@ const Flashcards = () => {
           {editing && selectedSet ? (
             <div className="card mb-6" data-testid="flashcard-edit-panel">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <h2 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>Edit set</h2>
+                <h2 className="text-2xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>Edit set</h2>
                 <div className="flex gap-2">
                   <button type="button" className="btn-secondary py-2 px-3 text-sm inline-flex items-center gap-1" onClick={() => setEditing(false)}>
                     <X size={14} /> Cancel
@@ -369,14 +369,14 @@ const Flashcards = () => {
                   </button>
                 </div>
               </div>
-              <label className="block text-sm font-bold text-[#0A0A0A] mb-3">Set name
+              <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3">Set name
                 <input className="input-field mt-1 w-full" value={editName} maxLength={120} onChange={(event) => setEditName(event.target.value)} data-testid="edit-flashcard-name-input" />
               </label>
               <div className="space-y-3">
                 {editCards.map((card, index) => (
-                  <div key={index} className="rounded-xl border-2 p-3" style={{ borderColor: 'var(--border-main)' }}>
+                  <div key={index} className="rounded-xl border p-3" style={{ borderColor: 'var(--border-main)' }}>
                     <div className="flex items-center justify-between mb-2">
-                      <span className="text-xs font-black uppercase">Card {index + 1}</span>
+                      <span className="text-xs font-bold uppercase">Card {index + 1}</span>
                       <button type="button" className="text-xs font-bold underline" onClick={() => setEditCards((cards) => cards.filter((_, cardIndex) => cardIndex !== index))}>
                         Remove card
                       </button>
@@ -397,10 +397,10 @@ const Flashcards = () => {
             <>
               <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-2xl font-black text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                  <h2 className="text-2xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>
                     {setTitle}
                   </h2>
-                  <p className="text-sm text-gray-600">
+                  <p className="text-sm text-[color:var(--text-muted)]">
                     {selectedSet.document_name ? `From ${selectedSet.document_name}` : 'Flashcards from this document'}
                   </p>
                 </div>
@@ -411,13 +411,13 @@ const Flashcards = () => {
                 )}
               </div>
 
-              <div className="mb-4 rounded-xl border-2 px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-[#0A0A0A] mb-2">
+              <div className="mb-4 rounded-xl border px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-semibold text-[color:var(--text-main)] mb-2">
                   <span>Progress: {reviewedCount} of {allCards.length} cards reviewed ({progressPercent}%)</span>
                   <span>{knownCount} known · {difficultCount} difficult</span>
                 </div>
-                <div className="h-3 bg-[#F2E8CF] border-2 border-[#0A0A0A] rounded-full overflow-hidden">
-                  <div className="h-full bg-[#3BB273]" style={{ width: `${progressPercent}%` }} />
+                <div className="h-3 bg-[var(--muted-bg)] border border-[color:var(--border-main)] rounded-full overflow-hidden">
+                  <div className="h-full bg-[var(--accent)]" style={{ width: `${progressPercent}%` }} />
                 </div>
               </div>
 
@@ -426,7 +426,7 @@ const Flashcards = () => {
                   <span className="badge badge-butter">
                     {currentIndex + 1} / {visibleDeck.length}
                   </span>
-                  <label className="inline-flex items-center gap-2 text-sm font-semibold text-[#0A0A0A]">
+                  <label className="inline-flex items-center gap-2 text-sm font-semibold text-[color:var(--text-main)]">
                     <input type="checkbox" checked={onlyDifficult} onChange={(event) => { setOnlyDifficult(event.target.checked); setStudyDeck(null); setCurrentIndex(0); setFlipped(false); }} />
                     Study difficult cards only ({difficultCount})
                   </label>
@@ -439,7 +439,7 @@ const Flashcards = () => {
 
               {onlyDifficult && visibleDeck.length === 0 ? (
                 <div className="card text-center py-10" data-testid="no-difficult-cards">
-                  <p className="font-bold text-[#0A0A0A]">No difficult cards yet.</p>
+                  <p className="font-bold text-[color:var(--text-main)]">No difficult cards yet.</p>
                   <p className="text-sm mt-1">Mark cards as difficult while studying to review them here.</p>
                 </div>
               ) : (
@@ -456,15 +456,15 @@ const Flashcards = () => {
                         {setProgress[String(visibleIndex)]?.status === 'difficult' && <span className="badge badge-peach">Difficult</span>}
                         {setProgress[String(visibleIndex)]?.status === 'known' && <span className="badge badge-mint">Known</span>}
                       </div>
-                      <p className="text-3xl font-bold text-[#0A0A0A]" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                      <p className="text-3xl font-bold text-[color:var(--text-main)]" style={{ fontFamily: 'Outfit, sans-serif' }}>
                         {flipped ? visibleCard?.back : visibleCard?.front}
                       </p>
                       {!flipped && visibleCard?.hint && (
-                        <p className="text-sm text-[#0A0A0A] mt-6 opacity-60">
+                        <p className="text-sm text-[color:var(--text-main)] mt-6 opacity-60">
                           Hint: {visibleCard.hint}
                         </p>
                       )}
-                      <p className="text-sm text-[#0A0A0A] mt-8 opacity-40">
+                      <p className="text-sm text-[color:var(--text-main)] mt-8 opacity-40">
                         Click to flip
                       </p>
                     </div>

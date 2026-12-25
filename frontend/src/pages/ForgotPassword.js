@@ -37,33 +37,29 @@ const ForgotPassword = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center px-4 noise-overlay" style={{ background: 'var(--bg-main)' }}>
-      <div className="w-full max-w-md">
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-[#FF5722] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
-            <BookOpen className="w-8 h-8 text-[#FDFBF7]" strokeWidth={2.5} />
+    <div className="auth-page">
+      <div className="auth-shell">
+        <div className="auth-brand">
+          <div className="auth-logo">
+            <BookOpen className="w-7 h-7" strokeWidth={2.25} aria-hidden="true" />
           </div>
-          <h1 className="text-4xl font-black text-[#0A0A0A] tracking-tight" style={{ fontFamily: 'Outfit, sans-serif' }}>
-            Forgot password?
-          </h1>
-          <p className="text-base text-[#0A0A0A] mt-2" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-            Enter your email and we&apos;ll send you a reset link
-          </p>
+          <p className="type-eyebrow">Account recovery</p>
+          <h1 className="auth-title">Forgot password?</h1>
+          <p className="auth-subtitle">Enter your email and we&apos;ll send you a reset link.</p>
         </div>
 
-        <div className="bg-white rounded-2xl border-2 border-[#0A0A0A] neo-shadow p-8" data-testid="forgot-password-card">
+        <div className="auth-card" data-testid="forgot-password-card">
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-semibold text-[#0A0A0A] mb-2" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-                EMAIL
-              </label>
+              <label className="auth-label" htmlFor="forgot-email">Email</label>
               <div className="relative">
-                <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-[#0A0A0A]" />
+                <Mail className="auth-icon w-5 h-5" aria-hidden="true" />
                 <input
+                  id="forgot-email"
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="input-field pl-14"
+                  className="input-field pl-12"
                   placeholder="you@example.com"
                   required
                   autoComplete="email"
@@ -74,7 +70,7 @@ const ForgotPassword = () => {
 
             {status.message && (
               <p
-                className={`text-sm font-medium ${status.type === 'success' ? 'text-green-700' : 'text-red-600'}`}
+                className={`auth-message ${status.type === 'success' ? 'is-success' : 'is-error'} !font-medium`}
                 role={status.type === 'error' ? 'alert' : 'status'}
                 data-testid="forgot-password-status"
               >
@@ -85,15 +81,15 @@ const ForgotPassword = () => {
             <button
               type="submit"
               disabled={loading}
-              className="btn-primary w-full mt-2"
+              className="btn-primary auth-submit"
               data-testid="forgot-password-submit-button"
             >
               {loading ? 'Sending...' : 'Send reset link'}
             </button>
           </form>
 
-          <p className="text-center text-sm text-[#0A0A0A] mt-6" style={{ fontFamily: 'DM Sans, sans-serif' }}>
-            <Link to="/login" className="font-semibold underline" data-testid="forgot-password-back-to-login-link">
+          <p className="auth-footer">
+            <Link to="/login" data-testid="forgot-password-back-to-login-link">
               Back to login
             </Link>
           </p>

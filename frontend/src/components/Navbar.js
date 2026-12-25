@@ -40,6 +40,7 @@ const Navbar = () => {
   };
 
   const isActive = (path) => location.pathname === path || location.pathname.startsWith(path + '/');
+  const revisionActive = revisionItems.some((item) => isActive(item.path));
   const adminNavItems = user && String(user.role || '').toLowerCase() === 'admin'
     ? [{ path: '/admin/library-editor', label: 'Admin Library', description: 'Manage shared Library content.', icon: BookOpen }]
     : [];
@@ -53,23 +54,15 @@ const Navbar = () => {
         to={item.path}
         title={item.description}
         aria-label={item.label}
+        aria-current={active ? 'page' : undefined}
         data-testid={`nav-${item.label.toLowerCase().replace(/\s+/g, '-')}`}
-        className="group relative flex items-center justify-center w-12 h-12 rounded-xl border-2 transition-all duration-200 ease-out overflow-visible focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
-        style={{
-          background: active ? 'var(--accent)' : 'var(--bg-surface)',
-          color: active ? '#FDFBF7' : 'var(--text-main)',
-          borderColor: 'var(--border-main)',
-          boxShadow: active ? '4px 4px 0px var(--shadow-color)' : 'none',
-        }}
+        className={`group nav-tile ${active ? 'is-active' : ''}`}
       >
         <span className="sr-only">{item.label}</span>
-        <Icon className="w-5 h-5" strokeWidth={2.5} />
-        <span
-          className="pointer-events-none absolute left-full top-1/2 z-[60] ml-3 -translate-y-1/2 translate-x-1 whitespace-nowrap rounded-xl border-2 px-3 py-2 text-left opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100 group-focus-within:translate-x-0 group-focus-within:opacity-100"
-          style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-main)', boxShadow: '4px 4px 0px var(--shadow-color)', color: 'var(--text-main)', minWidth: '185px' }}
-        >
-          <span className="block text-[10px] font-black uppercase tracking-[0.08em]">{item.label}</span>
-          <span className="mt-1 block text-[10px] leading-tight opacity-80">{item.description}</span>
+        <Icon className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+        <span className="nav-tip">
+          <span className="block text-[11px] font-bold">{item.label}</span>
+          <span className="mt-1 block text-[11px] leading-snug text-[color:var(--text-muted)]">{item.description}</span>
         </span>
       </Link>
     );
@@ -83,10 +76,10 @@ const Navbar = () => {
         key={item.path}
         to={item.path}
         onClick={() => setMobileMenuOpen(false)}
-        className="flex items-center gap-3 px-4 py-3 rounded-xl border-2 font-semibold"
-        style={{ background: active ? 'var(--accent)' : 'var(--bg-surface)', color: active ? '#FDFBF7' : 'var(--text-main)', borderColor: 'var(--border-main)' }}
+        aria-current={active ? 'page' : undefined}
+        className={`nav-mobile-link ${active ? 'is-active' : ''}`}
       >
-        <Icon className="w-5 h-5" strokeWidth={2.5} />
+        <Icon className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
         {item.label}
       </Link>
     );
@@ -95,19 +88,15 @@ const Navbar = () => {
   return (
     <>
       <nav
-        className="hidden md:flex fixed left-0 top-0 z-50 h-screen w-24 flex-col justify-between overflow-visible border-r-2 bg-[var(--bg-main)]/95 backdrop-blur-xl"
-        style={{ background: 'var(--bg-main)', borderRight: '2px solid var(--border-main)', boxShadow: '4px 0 0 var(--shadow-color)', opacity: 0.98 }}
+        className="nav-rail hidden md:flex fixed left-0 top-0 z-50 h-screen flex-col justify-between"
         data-testid="navbar"
       >
-        <div className="flex flex-col items-center gap-4 p-4 pt-5">
-          <Link to="/dashboard" className="flex flex-col items-center justify-center gap-2 font-black text-xs" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }} data-testid="nav-logo">
-            <div className="w-12 h-12 rounded-xl flex items-center justify-center border-2 neo-shadow" style={{ background: 'var(--accent)', borderColor: 'var(--border-main)' }}>
-              <BookOpen className="w-5 h-5" style={{ color: '#FDFBF7' }} strokeWidth={2.5} />
-            </div>
-            <span className="sr-only">Study AI</span>
+        <div className="flex flex-col items-center gap-3 p-4 pt-5">
+          <Link to="/dashboard" className="nav-logo" aria-label="Study AI dashboard" data-testid="nav-logo">
+            <BookOpen className="w-5 h-5" strokeWidth={2.25} aria-hidden="true" />
           </Link>
 
-          <div className="mt-3 flex w-full flex-col items-center gap-3 overflow-visible">
+          <div className="mt-3 flex w-full flex-col items-center gap-2">
             {renderDesktopLink(standaloneItems[0])}
             <div className="relative flex flex-col items-center">
               <button
@@ -117,21 +106,29 @@ const Navbar = () => {
                 aria-label="Toggle Revision menu"
                 data-testid="nav-revision-toggle"
                 title="Revision — study tools"
-                className="group relative flex items-center justify-center w-12 h-12 rounded-xl border-2 transition-all duration-200"
-                style={{ background: revisionItems.some((item) => isActive(item.path)) ? 'var(--accent)' : 'var(--bg-surface)', color: revisionItems.some((item) => isActive(item.path)) ? '#FDFBF7' : 'var(--text-main)', borderColor: 'var(--border-main)', boxShadow: revisionOpen ? '4px 4px 0px var(--shadow-color)' : 'none' }}
+                className={`group nav-tile ${revisionActive ? 'is-active' : ''}`}
               >
-                <Sparkles className="w-5 h-5" strokeWidth={2.5} />
-                <span className="pointer-events-none absolute left-full top-1/2 z-[60] ml-3 -translate-y-1/2 whitespace-nowrap rounded-xl border-2 px-3 py-2 text-[10px] font-black uppercase opacity-0 transition-opacity group-hover:opacity-100" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-main)', boxShadow: '4px 4px 0px var(--shadow-color)', color: 'var(--text-main)' }}>Revision · open tools</span>
+                <Sparkles className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
+                <span className="nav-tip">
+                  <span className="block text-[11px] font-bold">Revision</span>
+                  <span className="mt-1 block text-[11px] leading-snug text-[color:var(--text-muted)]">Open study tools</span>
+                </span>
               </button>
               {revisionOpen && (
-                <div className="absolute left-full top-0 z-[70] ml-3 flex w-56 flex-col gap-2 rounded-2xl border-2 p-3 shadow-xl" style={{ background: 'var(--bg-surface)', borderColor: 'var(--border-main)', boxShadow: '5px 5px 0 var(--shadow-color)' }} data-testid="desktop-revision-menu">
-                  <div className="px-2 pb-1 text-xs font-black uppercase tracking-wider" style={{ color: 'var(--text-muted, var(--text-main))' }}>Revision tools</div>
+                <div className="nav-menu absolute left-full top-0 z-[70] ml-3 flex w-64 flex-col gap-1 p-2" data-testid="desktop-revision-menu">
+                  <div className="px-2 pb-1 pt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[color:var(--text-muted)]">Revision tools</div>
                   {revisionItems.map((item) => {
                     const Icon = item.icon;
                     const active = isActive(item.path);
                     return (
-                      <Link key={item.path} to={item.path} title={item.description} className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold transition-colors" style={{ background: active ? 'var(--accent)' : 'transparent', color: active ? '#FDFBF7' : 'var(--text-main)' }}>
-                        <Icon size={17} />{item.label}
+                      <Link
+                        key={item.path}
+                        to={item.path}
+                        title={item.description}
+                        aria-current={active ? 'page' : undefined}
+                        className={`nav-menu-link ${active ? 'is-active' : ''}`}
+                      >
+                        <Icon size={17} aria-hidden="true" />{item.label}
                       </Link>
                     );
                   })}
@@ -143,47 +140,78 @@ const Navbar = () => {
           </div>
         </div>
 
-        <div className="flex flex-col items-center gap-3 p-4 pb-6">
+        <div className="flex flex-col items-center gap-2 p-4 pb-6">
           {renderDesktopLink({ path: '/settings', label: 'Settings', description: 'Manage your account and preferences.', icon: Settings })}
           {user && (
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border-2 text-[10px] font-black" style={{ background: '#CDB4DB', color: '#0A0A0A', borderColor: 'var(--border-main)' }} aria-label={`Signed in as ${user.name}`}>
+            <div className="flex h-10 w-10 items-center justify-center rounded-[var(--ui-radius-control)] border border-[color:var(--border-main)] bg-[var(--bg-subtle)] text-[11px] font-bold text-[color:var(--text-main)]" aria-label={`Signed in as ${user.name}`}>
               {user.name?.charAt(0)?.toUpperCase() || 'U'}
             </div>
           )}
-          <button onClick={handleLogout} className="flex items-center justify-center w-12 h-12 rounded-xl border-2 transition-all duration-200" style={{ background: '#FF865E', color: '#0A0A0A', borderColor: 'var(--border-main)' }} data-testid="logout-btn" aria-label="Logout">
-            <LogOut className="w-4 h-4" strokeWidth={2.5} />
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="nav-tile hover:text-[color:var(--danger)]"
+            data-testid="logout-btn"
+            aria-label="Logout"
+            title="Logout"
+          >
+            <LogOut className="w-5 h-5" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
       </nav>
 
-      <nav className="sticky top-0 z-50 backdrop-blur-xl md:hidden" style={{ background: 'var(--bg-main)', borderBottom: '2px solid var(--border-main)', opacity: 0.98 }} data-testid="navbar">
+      <nav
+        className="sticky top-0 z-50 border-b border-[color:var(--border-main)] bg-[var(--bg-surface)] md:hidden"
+        data-testid="navbar"
+      >
         <div className="max-w-7xl mx-auto px-4">
           <div className="flex items-center justify-between h-16">
-            <Link to="/dashboard" className="flex items-center gap-2 font-black text-xl" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }} data-testid="nav-logo">
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center border-2 neo-shadow" style={{ background: 'var(--accent)', borderColor: 'var(--border-main)' }}>
-                <BookOpen className="w-5 h-5" style={{ color: '#FDFBF7' }} strokeWidth={2.5} />
-              </div>
+            <Link to="/dashboard" className="flex items-center gap-2.5 font-bold text-lg text-[color:var(--text-main)]" data-testid="nav-logo">
+              <span className="nav-logo !h-10 !w-10">
+                <BookOpen className="w-5 h-5" strokeWidth={2.25} aria-hidden="true" />
+              </span>
               Study AI
             </Link>
-            <button onClick={() => setMobileMenuOpen(!mobileMenuOpen)} className="p-2 rounded-lg border-2" style={{ background: 'var(--bg-surface)', color: 'var(--text-main)', borderColor: 'var(--border-main)' }} data-testid="mobile-menu-btn" aria-label="Toggle navigation menu" aria-expanded={mobileMenuOpen}>
-              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="p-2 rounded-[var(--ui-radius-control)] border border-[color:var(--border-main)] bg-[var(--bg-surface)] text-[color:var(--text-main)]"
+              data-testid="mobile-menu-btn"
+              aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
           {mobileMenuOpen && (
-            <div className="py-4 space-y-2 border-t-2" style={{ borderColor: 'var(--border-main)' }} data-testid="mobile-menu">
+            <div className="py-4 space-y-1.5 border-t border-[color:var(--border-main)]" data-testid="mobile-menu">
               {renderMobileLink(standaloneItems[0])}
-              <div className="rounded-xl border-2 p-2" style={{ borderColor: 'var(--border-main)', background: 'var(--bg-surface)' }}>
-                <button type="button" onClick={() => setRevisionOpen((open) => !open)} className="flex w-full items-center justify-between rounded-lg px-3 py-2 font-bold" style={{ color: 'var(--text-main)' }} aria-expanded={revisionOpen} data-testid="mobile-revision-toggle">
-                  <span className="flex items-center gap-3"><Sparkles size={19} />Revision</span>
-                  <ChevronDown size={18} className={`transition-transform duration-200 ${revisionOpen ? 'rotate-180' : ''}`} />
+              <div className="rounded-[var(--ui-radius-inner)] border border-[color:var(--border-main)] p-1.5">
+                <button
+                  type="button"
+                  onClick={() => setRevisionOpen((open) => !open)}
+                  className="flex w-full items-center justify-between rounded-[var(--ui-radius-control)] px-3 py-2.5 font-semibold text-[color:var(--text-main)]"
+                  aria-expanded={revisionOpen}
+                  data-testid="mobile-revision-toggle"
+                >
+                  <span className="flex items-center gap-3"><Sparkles size={19} aria-hidden="true" />Revision</span>
+                  <ChevronDown size={18} className={`transition-transform duration-200 ${revisionOpen ? 'rotate-180' : ''}`} aria-hidden="true" />
                 </button>
-                {revisionOpen && <div className="mt-1 space-y-1 border-l-2 pl-3 ml-3" style={{ borderColor: 'var(--border-main)' }}>{revisionItems.map(renderMobileLink)}</div>}
+                {revisionOpen && (
+                  <div className="mt-1 space-y-1 border-l border-[color:var(--border-main)] pl-2 ml-3">
+                    {revisionItems.map(renderMobileLink)}
+                  </div>
+                )}
               </div>
               {standaloneItems.slice(1).map(renderMobileLink)}
               {adminNavItems.map(renderMobileLink)}
               {renderMobileLink({ path: '/settings', label: 'Settings', description: 'Manage your account and preferences.', icon: Settings })}
-              <button onClick={handleLogout} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl border-2 font-semibold" style={{ background: '#FF865E', color: '#0A0A0A', borderColor: 'var(--border-main)' }}>
-                <LogOut className="w-5 h-5" strokeWidth={2.5} />Logout
+              <button
+                type="button"
+                onClick={handleLogout}
+                className="nav-mobile-link w-full text-[color:var(--danger)]"
+              >
+                <LogOut className="w-5 h-5" strokeWidth={2} aria-hidden="true" />Logout
               </button>
             </div>
           )}

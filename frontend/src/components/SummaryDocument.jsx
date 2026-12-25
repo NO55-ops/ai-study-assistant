@@ -295,7 +295,7 @@ const renderMath = (tex, displayMode, key) => {
     return (
       <span
         key={key}
-        className="rounded bg-[#0A0A0A]/5 px-1 font-mono text-[0.9em] text-[#0A0A0A]"
+        className="rounded bg-[var(--muted-bg)] px-1 font-mono text-[0.9em] text-[color:var(--text-main)]"
         title="This expression could not be rendered"
       >
         {source}
@@ -323,7 +323,7 @@ const renderInline = (text) => {
 
     if (match[1]) {
       nodes.push(
-        <code key={`code-${key}`} className="rounded bg-[#0A0A0A]/5 px-1.5 py-0.5 font-mono text-[0.88em]">
+        <code key={`code-${key}`} className="rounded bg-[var(--muted-bg)] px-1.5 py-0.5 font-mono text-[0.88em]">
           {token.slice(1, -1)}
         </code>
       );
@@ -341,7 +341,7 @@ const renderInline = (text) => {
           href={link[2]}
           target="_blank"
           rel="noopener noreferrer"
-          className="underline decoration-[#FF5722] decoration-2 underline-offset-2"
+          className="underline decoration-[color:var(--accent-hover)] decoration-2 underline-offset-2"
         >
           {link[1]}
         </a>
@@ -372,9 +372,9 @@ const renderInline = (text) => {
 const renderInlineMath = (tex, key) => renderMath(tex, false, key);
 
 const headingClasses = {
-  1: 'mt-8 mb-3 text-2xl font-black leading-tight tracking-tight text-[#0A0A0A] md:text-[1.75rem]',
-  2: 'mt-8 mb-3 border-b border-[#0A0A0A] border-opacity-10 pb-2 text-xl font-black leading-snug tracking-tight text-[#0A0A0A]',
-  3: 'mt-6 mb-2 text-[0.78rem] font-bold uppercase tracking-[0.14em] text-[#0A0A0A] opacity-60',
+  1: 'mt-8 mb-3 text-2xl font-bold leading-tight tracking-tight text-[color:var(--text-main)] md:text-[1.75rem]',
+  2: 'mt-8 mb-3 border-b border-[color:var(--border-main)] border-opacity-10 pb-2 text-xl font-bold leading-snug tracking-tight text-[color:var(--text-main)]',
+  3: 'mt-6 mb-2 text-[0.78rem] font-bold uppercase tracking-[0.14em] text-[color:var(--text-main)] opacity-60',
 };
 
 const renderBlock = (block, blockIndex) => {
@@ -391,7 +391,7 @@ const renderBlock = (block, blockIndex) => {
       );
     case 'paragraph':
       return (
-        <p key={blockIndex} className="mb-4 text-[1.02rem] leading-[1.85] text-[#0A0A0A] opacity-90">
+        <p key={blockIndex} className="mb-4 text-[1.02rem] leading-[1.85] text-[color:var(--text-main)] opacity-90">
           {renderInline(block.text)}
         </p>
       );
@@ -399,17 +399,17 @@ const renderBlock = (block, blockIndex) => {
       return (
         <aside
           key={blockIndex}
-          className="my-5 rounded-xl border border-[#0A0A0A] border-opacity-15 bg-white px-4 py-3"
+          className="my-5 rounded-xl border border-[color:var(--border-main)] border-opacity-15 bg-[var(--bg-surface)] px-4 py-3"
         >
-          <p className="summary-doc__accent mb-0.5 text-lg leading-none text-[#FF5722]">{block.label}</p>
-          <p className="text-[0.98rem] leading-[1.75] text-[#0A0A0A]">{renderInline(block.text)}</p>
+          <p className="summary-doc__accent mb-0.5 text-lg leading-none text-[color:var(--text-main)]">{block.label}</p>
+          <p className="text-[0.98rem] leading-[1.75] text-[color:var(--text-main)]">{renderInline(block.text)}</p>
         </aside>
       );
     case 'list':
       return block.ordered ? (
         <ol
           key={blockIndex}
-          className="mb-5 list-decimal space-y-2 pl-6 text-[1.01rem] leading-[1.75] text-[#0A0A0A] marker:font-semibold marker:text-[#0A0A0A] marker:opacity-50"
+          className="mb-5 list-decimal space-y-2 pl-6 text-[1.01rem] leading-[1.75] text-[color:var(--text-main)] marker:font-semibold marker:text-[color:var(--text-main)] marker:opacity-50"
         >
           {block.items.map((item, itemIndex) => (
             <li key={itemIndex} style={{ marginLeft: `${item.indent * 0.85}rem` }}>
@@ -418,12 +418,12 @@ const renderBlock = (block, blockIndex) => {
           ))}
         </ol>
       ) : (
-        <ul key={blockIndex} className="mb-5 space-y-2 text-[1.01rem] leading-[1.75] text-[#0A0A0A]">
+        <ul key={blockIndex} className="mb-5 space-y-2 text-[1.01rem] leading-[1.75] text-[color:var(--text-main)]">
           {block.items.map((item, itemIndex) => (
             <li key={itemIndex} className="relative pl-5" style={{ marginLeft: `${item.indent * 0.85}rem` }}>
               <span
                 aria-hidden="true"
-                className="absolute left-0 top-[0.72em] h-[5px] w-[5px] rounded-full bg-[#0A0A0A] opacity-35"
+                className="absolute left-0 top-[0.72em] h-[5px] w-[5px] rounded-full bg-[var(--text-main)] opacity-35"
               />
               {renderInline(item.text)}
             </li>
@@ -439,7 +439,7 @@ const renderBlock = (block, blockIndex) => {
                 {block.header.map((cell, cellIndex) => (
                   <th
                     key={cellIndex}
-                    className="border-b-2 border-[#0A0A0A] pb-2 pr-5 text-[0.72rem] font-bold uppercase tracking-[0.1em] text-[#0A0A0A] opacity-70"
+                    className="border-b border-[color:var(--border-main)] pb-2 pr-5 text-[0.72rem] font-bold uppercase tracking-[0.1em] text-[color:var(--text-main)] opacity-70"
                   >
                     {renderInline(cell)}
                   </th>
@@ -452,7 +452,7 @@ const renderBlock = (block, blockIndex) => {
                   {block.header.map((_, cellIndex) => (
                     <td
                       key={cellIndex}
-                      className="border-b border-[#0A0A0A] border-opacity-10 py-2.5 pr-5 align-top leading-relaxed text-[#0A0A0A]"
+                      className="border-b border-[color:var(--border-main)] border-opacity-10 py-2.5 pr-5 align-top leading-relaxed text-[color:var(--text-main)]"
                     >
                       {renderInline(row[cellIndex] || '')}
                     </td>
@@ -467,10 +467,10 @@ const renderBlock = (block, blockIndex) => {
       return (
         <figure
           key={blockIndex}
-          className="my-6 rounded-xl border border-[#0A0A0A] border-opacity-15 bg-white px-5 py-4 text-center"
+          className="my-6 rounded-xl border border-[color:var(--border-main)] border-opacity-15 bg-[var(--bg-surface)] px-5 py-4 text-center"
         >
-          <div className="overflow-x-auto text-[#0A0A0A]">{renderMath(block.tex, true, `math-block-${blockIndex}`)}</div>
-          <figcaption className="summary-doc__accent mt-1 text-base leading-none text-[#0A0A0A] opacity-45">
+          <div className="overflow-x-auto text-[color:var(--text-main)]">{renderMath(block.tex, true, `math-block-${blockIndex}`)}</div>
+          <figcaption className="summary-doc__accent mt-1 text-base leading-none text-[color:var(--text-main)] opacity-45">
             formula
           </figcaption>
         </figure>
@@ -479,7 +479,7 @@ const renderBlock = (block, blockIndex) => {
       return (
         <blockquote
           key={blockIndex}
-          className="my-5 border-l-2 border-[#FF5722] pl-4 text-[1rem] italic leading-[1.75] text-[#0A0A0A] opacity-80"
+          className="my-5 border-l border-[color:var(--accent-hover)] pl-4 text-[1rem] italic leading-[1.75] text-[color:var(--text-main)] opacity-80"
         >
           {renderInline(block.text)}
         </blockquote>
@@ -488,13 +488,13 @@ const renderBlock = (block, blockIndex) => {
       return (
         <pre
           key={blockIndex}
-          className="my-5 overflow-x-auto rounded-xl bg-[#0A0A0A] p-4 text-sm leading-relaxed text-[#FDFBF7]"
+          className="my-5 overflow-x-auto rounded-xl bg-[var(--text-main)] p-4 text-sm leading-relaxed text-[color:var(--bg-main)]"
         >
           <code>{block.text}</code>
         </pre>
       );
     case 'rule':
-      return <hr key={blockIndex} className="my-8 h-px border-0 bg-[#0A0A0A] opacity-10" />;
+      return <hr key={blockIndex} className="my-8 h-px border-0 bg-[var(--text-main)] opacity-10" />;
     default:
       return null;
   }
@@ -504,12 +504,12 @@ const SummaryDocument = ({ content }) => {
   const blocks = useMemo(() => parseBlocks(content), [content]);
 
   if (!content || !content.trim()) {
-    return <p className="text-[#0A0A0A] opacity-70">No summary content is available for this document.</p>;
+    return <p className="text-[color:var(--text-main)] opacity-70">No summary content is available for this document.</p>;
   }
 
   return (
     <article className="summary-doc mx-auto w-full max-w-[68ch]">
-      <p className="summary-doc__accent -mb-1 text-xl leading-none text-[#0A0A0A] opacity-40">study notes</p>
+      <p className="summary-doc__accent -mb-1 text-xl leading-none text-[color:var(--text-main)] opacity-40">study notes</p>
       {blocks.map(renderBlock)}
     </article>
   );

@@ -116,7 +116,7 @@ const ConceptMapView = () => {
 
         <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-4xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>{map.title}</h1>
+            <h1 className="text-4xl font-bold" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>{map.title}</h1>
             <p className="mt-1 text-sm" style={{ color: 'var(--text-main)' }}>
               {map.map_data?.document_title || 'Document'} · {counts.sections} section{counts.sections === 1 ? '' : 's'} · {counts.nodes} node{counts.nodes === 1 ? '' : 's'} · {counts.edges} link{counts.edges === 1 ? '' : 's'} · version {map.version}
             </p>
@@ -142,14 +142,14 @@ const ConceptMapView = () => {
               {regenerating ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
               {regenerating ? 'Regenerating...' : 'Regenerate this section'}
             </button>
-            <button type="button" className="py-2 px-4 text-sm rounded-xl border-2 font-bold inline-flex items-center gap-1" style={{ borderColor: 'var(--border-main)', color: 'var(--text-main)' }} onClick={remove} disabled={deleting}>
+            <button type="button" className="py-2 px-4 text-sm rounded-xl border font-bold inline-flex items-center gap-1" style={{ borderColor: 'var(--border-main)', color: 'var(--text-main)' }} onClick={remove} disabled={deleting}>
               <Trash2 size={14} /> Delete
             </button>
           </div>
         </div>
 
         {!linked && (
-          <div className="rounded-xl border-2 px-4 py-3 mb-4 text-sm font-semibold" data-testid="map-evidence-status" style={{ borderColor: 'var(--border-main)', background: '#FFF1D6' }}>
+          <div className="rounded-xl border px-4 py-3 mb-4 text-sm font-semibold" data-testid="map-evidence-status" style={{ borderColor: 'var(--border-main)', background: 'var(--muted-bg)' }}>
             {documentStatusMessage(map.document_status)} Old quotations are shown for reference only and are not verified evidence. Regeneration is disabled.
           </div>
         )}
@@ -162,11 +162,11 @@ const ConceptMapView = () => {
               role="tab"
               aria-selected={section?.key === item.key}
               onClick={() => { setActiveKey(item.key); setSelectedId(null); }}
-              className="px-3 py-2 rounded-xl border-2 text-sm font-bold"
+              className="px-3 py-2 rounded-xl border text-sm font-bold"
               style={{
                 borderColor: 'var(--border-main)',
                 background: section?.key === item.key ? 'var(--accent)' : 'var(--bg-surface)',
-                color: section?.key === item.key ? '#FDFBF7' : 'var(--text-main)',
+                color: section?.key === item.key ? 'var(--accent-ink)' : 'var(--text-main)',
               }}
             >
               {item.title}
@@ -184,9 +184,9 @@ const ConceptMapView = () => {
             {selected ? (
               <>
                 <span className={`badge ${kindBadge[selected.kind] || 'badge-mint'}`}>{selected.kind}</span>
-                <h2 className="text-2xl font-black mt-3 mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>{selected.label}</h2>
+                <h2 className="text-2xl font-bold mt-3 mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>{selected.label}</h2>
                 <p className="text-sm mb-4" style={{ color: 'var(--text-main)' }}>{selected.description || 'No description.'}</p>
-                <p className="text-xs font-black uppercase tracking-wide mb-1" style={{ color: 'var(--text-main)' }}>Source</p>
+                <p className="text-xs font-bold uppercase tracking-wide mb-1" style={{ color: 'var(--text-main)' }}>Source</p>
                 <p className="text-sm font-bold mb-3" data-testid="map-source-label">{sourceLabel(selected.source, linked)}</p>
                 {selected.evidence ? (
                   <>
@@ -207,14 +207,14 @@ const ConceptMapView = () => {
               </>
             ) : (
               <>
-                <h2 className="text-xl font-black mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>{section?.title || 'Section'}</h2>
+                <h2 className="text-xl font-bold mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>{section?.title || 'Section'}</h2>
                 {map.map_data?.central && (
                   <p className="text-sm mb-3" style={{ color: 'var(--text-main)' }}>
                     <span className="font-bold">Central idea:</span> {map.map_data.central}
                   </p>
                 )}
                 <p className="text-sm mb-4" style={{ color: 'var(--text-main)' }}>{section?.summary || 'Select a node to read its description and source.'}</p>
-                <p className="text-xs font-black uppercase tracking-wide mb-2" style={{ color: 'var(--text-main)' }}>This section</p>
+                <p className="text-xs font-bold uppercase tracking-wide mb-2" style={{ color: 'var(--text-main)' }}>This section</p>
                 <ul className="text-sm space-y-1" style={{ color: 'var(--text-main)' }}>
                   <li>{section?.nodes?.length || 0} nodes</li>
                   <li>{section?.edges?.length || 0} typed links</li>

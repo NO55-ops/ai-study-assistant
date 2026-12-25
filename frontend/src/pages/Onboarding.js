@@ -38,7 +38,7 @@ const Onboarding = () => {
 
     const result = await completeOnboarding(formData);
     if (result.success) {
-      toast.success('Welcome aboard! 🎉');
+      toast.success('Welcome aboard!');
       navigate('/dashboard');
     } else {
       toast.error(result.error);
@@ -49,25 +49,25 @@ const Onboarding = () => {
     <div className="min-h-screen flex items-center justify-center px-4 noise-overlay" style={{ background: 'var(--bg-main)' }}>
       <div className="w-full max-w-2xl">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 bg-[#CDB4DB] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
-            <GraduationCap className="w-8 h-8 text-[#0A0A0A]" strokeWidth={2.5} />
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-[var(--accent-soft)] rounded-2xl border border-[color:var(--border-main)] neo-shadow mb-4">
+            <GraduationCap className="w-8 h-8 text-[color:var(--text-main)]" strokeWidth={2.5} />
           </div>
-          <h1 className="text-4xl font-black text-[#0A0A0A] tracking-tight" style={{ fontFamily: 'Outfit, sans-serif' }}>
+          <h1 className="text-4xl font-bold text-[color:var(--text-main)] tracking-tight" style={{ fontFamily: 'Outfit, sans-serif' }}>
             Let's Get Started
           </h1>
-          <p className="text-base text-[#0A0A0A] mt-2" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+          <p className="text-base text-[color:var(--text-main)] mt-2" style={{ fontFamily: 'DM Sans, sans-serif' }}>
             Tell us about yourself to personalize your experience
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl border-2 border-[#0A0A0A] neo-shadow p-8" data-testid="onboarding-card">
+        <div className="bg-[var(--bg-surface)] rounded-2xl border border-[color:var(--border-main)] neo-shadow p-8" data-testid="onboarding-card">
           <div className="mb-8">
             <div className="flex gap-2">
               {[1, 2, 3].map((s) => (
                 <div
                   key={s}
-                  className={`h-2 flex-1 rounded-full border border-[#0A0A0A] ${
-                    step >= s ? 'bg-[#FF5722]' : 'bg-white'
+                  className={`h-2 flex-1 rounded-full border border-[color:var(--border-main)] ${
+                    step >= s ? 'bg-[var(--accent)]' : 'bg-[var(--bg-surface)]'
                   }`}
                 />
               ))}
@@ -77,7 +77,7 @@ const Onboarding = () => {
           {step === 1 && (
             <div className="space-y-6 animate-fade-up">
               <div>
-                <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">
                   Grade Level
                 </label>
                 <div className="grid grid-cols-2 gap-3">
@@ -86,10 +86,10 @@ const Onboarding = () => {
                       key={grade}
                       onClick={() => setFormData({ ...formData, grade_level: grade })}
                       data-testid={`grade-${grade.toLowerCase().replace(/\s+/g, '-')}-btn`}
-                      className={`py-3 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold transition-all ${
+                      className={`py-3 px-4 rounded-xl border border-[color:var(--border-main)] font-semibold transition-all ${
                         formData.grade_level === grade
-                          ? 'bg-[#FF5722] text-[#FDFBF7] neo-shadow'
-                          : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                          ? 'bg-[var(--accent)] text-[color:var(--accent-ink)] neo-shadow'
+                          : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1 hover:neo-shadow'
                       }`}
                     >
                       {grade}
@@ -99,7 +99,7 @@ const Onboarding = () => {
               </div>
 
               <div>
-                <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">
                   Curriculum
                 </label>
                 <div className="grid grid-cols-3 gap-3">
@@ -108,10 +108,10 @@ const Onboarding = () => {
                       key={curr}
                       onClick={() => setFormData({ ...formData, curriculum: curr })}
                       data-testid={`curriculum-${curr.toLowerCase()}-btn`}
-                      className={`py-3 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold transition-all ${
+                      className={`py-3 px-4 rounded-xl border border-[color:var(--border-main)] font-semibold transition-all ${
                         formData.curriculum === curr
-                          ? 'bg-[#A2D2FF] text-[#0A0A0A] neo-shadow'
-                          : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                          ? 'bg-[var(--accent)] text-[color:var(--accent-ink)]'
+                          : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1 hover:neo-shadow'
                       }`}
                     >
                       {curr}
@@ -125,7 +125,7 @@ const Onboarding = () => {
           {step === 2 && (
             <div className="space-y-6 animate-fade-up">
               <div>
-                <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">
                   Subjects (Select all that apply)
                 </label>
                 <div className="grid grid-cols-2 gap-3">
@@ -134,10 +134,10 @@ const Onboarding = () => {
                       key={subject}
                       onClick={() => toggleSubject(subject)}
                       data-testid={`subject-${subject.toLowerCase().replace(/\s+/g, '-')}-btn`}
-                      className={`py-3 px-4 rounded-xl border-2 border-[#0A0A0A] font-semibold transition-all ${
+                      className={`py-3 px-4 rounded-xl border border-[color:var(--border-main)] font-semibold transition-all ${
                         formData.subjects.includes(subject)
-                          ? 'bg-[#CDB4DB] text-[#0A0A0A] neo-shadow'
-                          : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                          ? 'bg-[var(--accent-soft)] text-[color:var(--text-main)] neo-shadow'
+                          : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1 hover:neo-shadow'
                       }`}
                     >
                       {subject}
@@ -151,7 +151,7 @@ const Onboarding = () => {
           {step === 3 && (
             <div className="space-y-6 animate-fade-up">
               <div>
-                <label className="block text-sm font-bold text-[#0A0A0A] mb-3 uppercase tracking-wide">
+                <label className="block text-sm font-bold text-[color:var(--text-main)] mb-3 uppercase tracking-wide">
                   Daily Study Goal (minutes)
                 </label>
                 <div className="grid grid-cols-4 gap-3">
@@ -160,10 +160,10 @@ const Onboarding = () => {
                       key={goal}
                       onClick={() => setFormData({ ...formData, daily_study_goal: goal })}
                       data-testid={`study-goal-${goal}-btn`}
-                      className={`py-4 px-4 rounded-xl border-2 border-[#0A0A0A] font-bold text-lg transition-all ${
+                      className={`py-4 px-4 rounded-xl border border-[color:var(--border-main)] font-bold text-lg transition-all ${
                         formData.daily_study_goal === goal
-                          ? 'bg-[#FFC857] text-[#0A0A0A] neo-shadow'
-                          : 'bg-white text-[#0A0A0A] hover:-translate-y-1 hover:neo-shadow'
+                          ? 'bg-[var(--accent-soft)] text-[color:var(--text-main)] neo-shadow'
+                          : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1 hover:neo-shadow'
                       }`}
                     >
                       {goal}

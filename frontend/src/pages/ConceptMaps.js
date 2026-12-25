@@ -74,7 +74,7 @@ const ConceptMaps = () => {
     <div className="min-h-screen noise-overlay" style={{ background: 'var(--bg-main)' }}>
       <div className="max-w-6xl mx-auto px-4 py-8">
         <div className="mb-8">
-          <h1 className="text-4xl font-black" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>
+          <h1 className="text-4xl font-bold" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>
             Concept maps
           </h1>
           <p className="mt-2 text-sm" style={{ color: 'var(--text-main)' }}>
@@ -83,7 +83,7 @@ const ConceptMaps = () => {
         </div>
 
         <div className="card mb-8">
-          <h2 className="text-2xl font-black mb-4" style={{ fontFamily: 'Outfit, sans-serif' }}>Generate a map</h2>
+          <h2 className="text-2xl font-bold mb-4" style={{ fontFamily: 'Outfit, sans-serif' }}>Generate a map</h2>
           {documents.length === 0 ? (
             <p className="text-sm" style={{ color: 'var(--text-main)' }}>
               Upload a document first, then come back to map it. <Link to="/upload" className="underline font-bold">Upload a document</Link>.
@@ -120,11 +120,11 @@ const ConceptMaps = () => {
           )}
         </div>
 
-        <h2 className="text-2xl font-black mb-4" style={{ fontFamily: 'Outfit, sans-serif' }}>Your maps</h2>
+        <h2 className="text-2xl font-bold mb-4" style={{ fontFamily: 'Outfit, sans-serif' }}>Your maps</h2>
         {loading ? (
           <p className="text-sm" style={{ color: 'var(--text-main)' }}>Loading your maps...</p>
         ) : error ? (
-          <div className="rounded-xl border-2 bg-[#FFE3DC] px-4 py-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)' }}>{error}</div>
+          <div className="rounded-xl border bg-[var(--muted-bg)] px-4 py-3 text-sm font-semibold" style={{ borderColor: 'var(--border-main)' }}>{error}</div>
         ) : maps.length === 0 ? (
           <div className="card text-center py-12">
             <Network className="w-14 h-14 mx-auto mb-3" style={{ color: 'var(--accent)' }} />
@@ -139,14 +139,14 @@ const ConceptMaps = () => {
               <div key={map.id} className="card flex flex-col justify-between">
                 <div>
                   <div className="flex items-start justify-between gap-3">
-                    <Link to={`/concept-maps/${map.id}`} className="text-xl font-black hover:underline" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                    <Link to={`/concept-maps/${map.id}`} className="text-xl font-bold hover:underline" style={{ fontFamily: 'Outfit, sans-serif' }}>
                       {map.title}
                     </Link>
                     <button
                       type="button"
                       onClick={() => remove(map)}
                       disabled={busyId === map.id}
-                      className="p-2 rounded-lg border-2"
+                      className="p-2 rounded-lg border"
                       style={{ borderColor: 'var(--border-main)' }}
                       aria-label={`Delete ${map.title}`}
                     >

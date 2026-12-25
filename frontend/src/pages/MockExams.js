@@ -258,11 +258,11 @@ const MockExams = () => {
               key={optIndex}
               type="button"
               onClick={() => updateAnswer(index, option)}
-              className={`w-full text-left p-3 rounded-lg border-2 border-[#0A0A0A] font-medium ${
-                value === option ? 'bg-[#A2D2FF] neo-shadow' : 'bg-white hover:bg-[#FDFBF7]'
+              className={`w-full text-left p-3 rounded-lg border border-[color:var(--border-main)] font-medium ${
+                value === option ? 'bg-[var(--accent)] text-[color:var(--accent-ink)]' : 'bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)]'
               }`}
             >
-              <span className="font-black mr-2">{optionLetter(optIndex)}.</span>{option}
+              <span className="font-bold mr-2">{optionLetter(optIndex)}.</span>{option}
             </button>
           ))}
         </div>
@@ -276,8 +276,8 @@ const MockExams = () => {
               key={option}
               type="button"
               onClick={() => updateAnswer(index, option)}
-              className={`px-5 py-3 rounded-lg border-2 border-[#0A0A0A] font-bold ${
-                value === option ? 'bg-[#A2D2FF] neo-shadow' : 'bg-white'
+              className={`px-5 py-3 rounded-lg border border-[color:var(--border-main)] font-bold ${
+                value === option ? 'bg-[var(--accent)] text-[color:var(--accent-ink)]' : 'bg-[var(--bg-surface)]'
               }`}
             >
               {option}
@@ -307,7 +307,7 @@ const MockExams = () => {
       <div className="space-y-4" data-testid="mock-exam-review">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-2xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>
+            <h2 className="text-2xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>
               {review.exam_title || activeExam?.title || 'Mock exam result'}
             </h2>
             <p className="text-sm mt-1">
@@ -319,8 +319,8 @@ const MockExams = () => {
           </button>
         </div>
         {Array.isArray(review.weak_topics) && review.weak_topics.length > 0 && (
-          <div className="rounded-xl border-2 px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
-            <p className="text-xs font-black uppercase mb-2">Topics to revise</p>
+          <div className="rounded-xl border px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+            <p className="text-xs font-bold uppercase mb-2">Topics to revise</p>
             <div className="flex flex-wrap gap-2">
               {review.weak_topics.map((topic) => (
                 <span key={topic.topic} className="badge badge-peach">{topic.topic} · {topic.accuracy_percent}%</span>
@@ -333,9 +333,9 @@ const MockExams = () => {
         )}
         <div className="space-y-4">
           {rows.map((row, index) => (
-            <div key={index} className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
+            <div key={index} className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
               <div className="flex items-start gap-3">
-                {row.is_correct ? <CheckCircle2 className="w-5 h-5 text-green-600 mt-1" /> : <XCircle className="w-5 h-5 text-red-600 mt-1" />}
+                {row.is_correct ? <CheckCircle2 className="w-5 h-5 text-[color:var(--text-main)] mt-1" /> : <XCircle className="w-5 h-5 text-[color:var(--danger)] mt-1" />}
                 <div className="flex-1">
                   <p className="font-bold">{index + 1}. {row.question}</p>
                   <p className="text-sm mt-2"><span className="font-semibold">Your answer:</span> {row.given_answer || 'No answer'}</p>
@@ -355,11 +355,11 @@ const MockExams = () => {
     return (
       <div className="space-y-4" data-testid="mock-exam-start">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-2xl font-black" style={{ fontFamily: 'Outfit, sans-serif' }}>{activeExam.title}</h2>
+          <h2 className="text-2xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>{activeExam.title}</h2>
           <button type="button" className="btn-secondary py-2 px-4 text-sm" onClick={() => setActiveExam(null)}>Back</button>
         </div>
-        <div className="rounded-xl border-2 p-5" style={{ borderColor: 'var(--border-main)' }}>
-          <p className="text-xs font-black uppercase mb-2">Instructions</p>
+        <div className="rounded-xl border p-5" style={{ borderColor: 'var(--border-main)' }}>
+          <p className="text-xs font-bold uppercase mb-2">Instructions</p>
           <p className="text-sm mb-3">{activeExam.exam_data?.instructions}</p>
           <ul className="text-sm space-y-1 list-disc pl-5">
             <li>{questionsForExam.length} questions</li>
@@ -383,9 +383,9 @@ const MockExams = () => {
     const answeredCount = Object.values(answers).filter((value) => String(value ?? '').trim()).length;
     return (
       <div className="space-y-4" data-testid="mock-exam-runner">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border-2 px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3" style={{ borderColor: 'var(--border-main)' }}>
           <div>
-            <h2 className="text-xl font-black">{activeExam.title}</h2>
+            <h2 className="text-xl font-bold">{activeExam.title}</h2>
             <p className="text-xs">Question {currentIndex + 1} of {questions.length} · {answeredCount} answered · {flags.length} flagged</p>
           </div>
           <div className="flex items-center gap-3">
@@ -405,8 +405,8 @@ const MockExams = () => {
                 key={index}
                 type="button"
                 onClick={() => setCurrentIndex(index)}
-                className={`w-9 h-9 rounded-lg border-2 text-xs font-bold ${
-                  index === currentIndex ? 'bg-[#FFC857]' : answered ? 'bg-[#CDB4DB]' : 'bg-white'
+                className={`w-9 h-9 rounded-lg border text-xs font-bold ${
+                  index === currentIndex ? 'bg-[var(--accent-soft)]' : answered ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-surface)]'
                 }`}
                 style={{ borderColor: 'var(--border-main)' }}
                 data-testid={`mock-question-nav-${index}`}
@@ -417,7 +417,7 @@ const MockExams = () => {
           })}
         </div>
         {question && (
-          <div className="rounded-xl border-2 p-5" style={{ borderColor: 'var(--border-main)' }}>
+          <div className="rounded-xl border p-5" style={{ borderColor: 'var(--border-main)' }}>
             <div className="flex items-start justify-between gap-3 mb-4">
               <p className="font-bold">{currentIndex + 1}. {question.question}</p>
               <button type="button" className="btn-secondary py-1 px-3 text-xs inline-flex items-center gap-1" onClick={() => toggleFlag(currentIndex)} data-testid="flag-mock-question-btn">
@@ -442,8 +442,8 @@ const MockExams = () => {
 
   return (
     <div className="space-y-6">
-      <div className="rounded-xl border-2 p-5" style={{ borderColor: 'var(--border-main)' }}>
-        <h2 className="text-xl font-black mb-1" style={{ fontFamily: 'Outfit, sans-serif' }}>Create a mock exam</h2>
+      <div className="rounded-xl border p-5" style={{ borderColor: 'var(--border-main)' }}>
+        <h2 className="text-xl font-bold mb-1" style={{ fontFamily: 'Outfit, sans-serif' }}>Create a mock exam</h2>
         <p className="text-sm mb-4">Timed practice with saved answers, flags, a countdown timer and a results review. Questions are original AI-generated practice, not official past papers.</p>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <label className="text-sm font-bold">Document
@@ -476,7 +476,7 @@ const MockExams = () => {
               key={type}
               type="button"
               onClick={() => setQuestionTypes((prev) => (prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type]))}
-              className={`px-3 py-2 rounded-lg border-2 text-xs font-bold ${questionTypes.includes(type) ? 'bg-[#CDB4DB]' : 'bg-white'}`}
+              className={`px-3 py-2 rounded-lg border text-xs font-bold ${questionTypes.includes(type) ? 'bg-[var(--accent-soft)]' : 'bg-[var(--bg-surface)]'}`}
               style={{ borderColor: 'var(--border-main)' }}
             >
               {type.replace('_', ' ')}
@@ -492,14 +492,14 @@ const MockExams = () => {
       {error && <p className="text-sm font-semibold">{error}</p>}
 
       <div>
-        <h2 className="text-xl font-black mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Your mock exams</h2>
+        <h2 className="text-xl font-bold mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Your mock exams</h2>
         {exams.length === 0 ? (
           <p className="text-sm">No mock exams yet. Create one above from a document, subject or topic.</p>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {exams.map((exam) => (
-              <div key={exam.id} className="rounded-xl border-2 p-4" style={{ borderColor: 'var(--border-main)' }}>
-                <h3 className="font-black">{exam.title}</h3>
+              <div key={exam.id} className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
+                <h3 className="font-bold">{exam.title}</h3>
                 <p className="text-xs mt-1">{exam.question_count} questions · {exam.duration_minutes} min · {String(exam.difficulty).replace('_', ' ')}</p>
                 <p className="text-xs mt-1">
                   {exam.attempt_counts?.completed || 0} completed · {exam.attempt_counts?.in_progress || 0} in progress
@@ -514,13 +514,13 @@ const MockExams = () => {
       </div>
 
       <div>
-        <h2 className="text-xl font-black mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Mock exam history</h2>
+        <h2 className="text-xl font-bold mb-3" style={{ fontFamily: 'Outfit, sans-serif' }}>Mock exam history</h2>
         {attempts.length === 0 ? (
           <p className="text-sm">Completed mock exams will appear here for review.</p>
         ) : (
           <ul className="space-y-2">
             {attempts.map((item) => (
-              <li key={item.id} className="rounded-xl border-2 px-4 py-3 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border-main)' }}>
+              <li key={item.id} className="rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-2" style={{ borderColor: 'var(--border-main)' }}>
                 <div>
                   <p className="font-bold">{item.exam_title}</p>
                   <p className="text-xs">

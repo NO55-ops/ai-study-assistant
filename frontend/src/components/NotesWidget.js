@@ -5,14 +5,14 @@ import { NotebookPen, Plus, X, Pin, Trash2, ExternalLink, Save, ChevronLeft } fr
 import { toast } from 'sonner';
 
 const COLOR_OPTIONS = [
-  { key: 'butter', value: '#FFC857' },
-  { key: 'mint', value: '#A2D2FF' },
-  { key: 'lavender', value: '#CDB4DB' },
-  { key: 'peach', value: '#FF865E' },
-  { key: 'orange', value: '#FF5722' },
+  { key: 'butter', value: 'var(--accent-soft)' },
+  { key: 'mint', value: 'var(--bg-surface)' },
+  { key: 'lavender', value: 'var(--bg-subtle)' },
+  { key: 'peach', value: 'var(--muted-bg)' },
+  { key: 'orange', value: 'var(--accent-soft-strong)' },
 ];
 
-const getColorValue = (key) => COLOR_OPTIONS.find((c) => c.key === key)?.value || '#FFC857';
+const getColorValue = (key) => COLOR_OPTIONS.find((c) => c.key === key)?.value || 'var(--accent-soft)';
 
 const NotesWidget = () => {
   const [isOpen, setIsOpen] = useState(false);
@@ -161,30 +161,30 @@ const NotesWidget = () => {
         <button
           onClick={() => setIsOpen(true)}
           data-testid="notes-widget-trigger"
-          className="fixed z-40 right-6 bottom-24 md:bottom-8 flex items-center justify-center rounded-full border-2 transition-all"
+          className="fixed z-40 right-6 bottom-24 md:bottom-8 flex items-center justify-center rounded-full border transition-all"
           style={{
             width: '60px',
             height: '60px',
             background: 'var(--accent)',
-            color: '#FDFBF7',
-            borderColor: 'var(--border-main)',
-            boxShadow: '4px 4px 0px var(--shadow-color)',
+            color: 'var(--accent-ink)',
+            borderColor: 'var(--accent-hover)',
+            boxShadow: 'var(--ui-shadow)',
           }}
           onMouseEnter={(e) => {
             e.currentTarget.style.transform = 'translateY(-2px)';
-            e.currentTarget.style.boxShadow = '6px 6px 0px var(--shadow-color)';
+            e.currentTarget.style.boxShadow = 'var(--ui-shadow)';
           }}
           onMouseLeave={(e) => {
             e.currentTarget.style.transform = 'translateY(0)';
-            e.currentTarget.style.boxShadow = '4px 4px 0px var(--shadow-color)';
+            e.currentTarget.style.boxShadow = 'var(--ui-shadow)';
           }}
           title="Open Notes (Ctrl+N)"
         >
           <NotebookPen className="w-6 h-6" strokeWidth={2.5} />
           {notes.length > 0 && (
             <span
-              className="absolute -top-1 -right-1 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold border-2"
-              style={{ background: '#FFC857', color: '#0A0A0A', borderColor: 'var(--border-main)' }}
+              className="absolute -top-1 -right-1 w-6 h-6 rounded-full flex items-center justify-center text-xs font-bold border"
+              style={{ background: 'var(--accent)', color: 'var(--accent-ink)', borderColor: 'var(--accent-hover)' }}
             >
               {notes.length > 99 ? '99+' : notes.length}
             </span>
@@ -209,24 +209,24 @@ const NotesWidget = () => {
               width: '100%',
               maxWidth: '420px',
               background: 'var(--bg-main)',
-              borderLeft: '2px solid var(--border-main)',
-              boxShadow: '-4px 0px 0px var(--shadow-color)',
+              borderLeft: '1px solid var(--border-main)',
+              boxShadow: 'var(--ui-shadow)',
             }}
           >
             {/* Header */}
             <div
-              className="flex items-center justify-between p-4 border-b-2 shrink-0"
+              className="flex items-center justify-between p-4 border-b shrink-0"
               style={{ borderColor: 'var(--border-main)', background: 'var(--bg-surface)' }}
             >
               <div className="flex items-center gap-2">
                 <div
-                  className="w-10 h-10 rounded-xl flex items-center justify-center border-2"
+                  className="w-10 h-10 rounded-xl flex items-center justify-center border"
                   style={{ background: 'var(--accent)', borderColor: 'var(--border-main)' }}
                 >
-                  <NotebookPen className="w-5 h-5" style={{ color: '#FDFBF7' }} strokeWidth={2.5} />
+                  <NotebookPen className="w-5 h-5 text-[color:var(--accent-ink)]" strokeWidth={2} aria-hidden="true" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-black leading-tight" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>
+                  <h2 className="text-lg font-bold leading-tight" style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}>
                     Quick Notes
                   </h2>
                   <p className="text-xs opacity-70" style={{ color: 'var(--text-main)' }}>
@@ -240,7 +240,7 @@ const NotesWidget = () => {
                     setIsOpen(false);
                     navigate('/notes');
                   }}
-                  className="p-2 rounded-lg border-2"
+                  className="p-2 rounded-lg border"
                   style={{ background: 'var(--bg-surface)', color: 'var(--text-main)', borderColor: 'var(--border-main)' }}
                   data-testid="notes-widget-fullview-btn"
                   title="Full library"
@@ -249,7 +249,7 @@ const NotesWidget = () => {
                 </button>
                 <button
                   onClick={() => setIsOpen(false)}
-                  className="p-2 rounded-lg border-2"
+                  className="p-2 rounded-lg border"
                   style={{ background: 'var(--bg-surface)', color: 'var(--text-main)', borderColor: 'var(--border-main)' }}
                   data-testid="notes-widget-close-btn"
                   title="Close (Esc)"
@@ -264,8 +264,8 @@ const NotesWidget = () => {
               {/* New note card */}
               {creating ? (
                 <div
-                  className="rounded-2xl border-2 p-4 space-y-3"
-                  style={{ background: getColorValue(newColor), borderColor: '#0A0A0A', boxShadow: '4px 4px 0px #0A0A0A' }}
+                  className="rounded-[var(--ui-radius-inner)] border border-[color:var(--border-main)] p-4 space-y-3"
+                  style={{ background: getColorValue(newColor) }}
                   data-testid="notes-widget-create-card"
                 >
                   <input
@@ -273,8 +273,8 @@ const NotesWidget = () => {
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     placeholder="Note title..."
-                    className="w-full bg-transparent border-0 outline-none font-black text-lg"
-                    style={{ fontFamily: 'Outfit, sans-serif', color: '#0A0A0A' }}
+                    className="w-full bg-transparent border-0 outline-none font-bold text-lg"
+                    style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}
                     autoFocus
                     data-testid="notes-widget-new-title-input"
                   />
@@ -283,20 +283,20 @@ const NotesWidget = () => {
                     onChange={(e) => setNewContent(e.target.value)}
                     placeholder="Write your thoughts here..."
                     className="w-full bg-transparent border-0 outline-none resize-none text-sm"
-                    style={{ color: '#0A0A0A', minHeight: '100px', fontFamily: 'DM Sans, sans-serif' }}
+                    style={{ color: 'var(--text-main)', minHeight: '100px', fontFamily: 'DM Sans, sans-serif' }}
                     data-testid="notes-widget-new-content-input"
                   />
-                  <div className="flex items-center justify-between pt-2 border-t-2" style={{ borderColor: '#0A0A0A' }}>
+                  <div className="flex items-center justify-between pt-2 border-t border-[color:var(--border-main)]">
                     <div className="flex items-center gap-1.5">
                       {COLOR_OPTIONS.map((c) => (
                         <button
                           key={c.key}
                           onClick={() => setNewColor(c.key)}
-                          className="w-6 h-6 rounded-full border-2 transition-all"
+                          className="w-6 h-6 rounded-full border transition-all"
                           style={{
                             background: c.value,
-                            borderColor: '#0A0A0A',
-                            transform: newColor === c.key ? 'scale(1.25)' : 'scale(1)',
+                            borderColor: newColor === c.key ? 'var(--border-strong)' : 'var(--border-main)',
+                            transform: newColor === c.key ? 'scale(1.15)' : 'scale(1)',
                           }}
                           data-testid={`notes-widget-color-${c.key}-btn`}
                         />
@@ -305,16 +305,16 @@ const NotesWidget = () => {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={cancelCreate}
-                        className="p-1.5 rounded-lg border-2"
-                        style={{ background: '#FDFBF7', color: '#0A0A0A', borderColor: '#0A0A0A' }}
+                        className="p-1.5 rounded-lg border"
+                        style={{ background: 'var(--bg-surface)', color: 'var(--text-main)', borderColor: 'var(--border-main)' }}
                         data-testid="notes-widget-cancel-btn"
                       >
                         <X className="w-3.5 h-3.5" strokeWidth={2.5} />
                       </button>
                       <button
                         onClick={saveNewNote}
-                        className="flex items-center gap-1.5 py-1.5 px-3 rounded-full border-2 font-semibold text-sm"
-                        style={{ background: '#0A0A0A', color: '#FDFBF7', borderColor: '#0A0A0A' }}
+                        className="flex items-center gap-1.5 py-1.5 px-3 rounded-[var(--ui-radius-control)] border font-semibold text-sm"
+                        style={{ background: 'var(--text-main)', color: 'var(--bg-main)', borderColor: 'var(--border-main)' }}
                         data-testid="notes-widget-save-new-btn"
                       >
                         <Save className="w-3.5 h-3.5" strokeWidth={2.5} />
@@ -326,7 +326,7 @@ const NotesWidget = () => {
               ) : (
                 <button
                   onClick={startCreate}
-                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border-2 border-dashed font-semibold transition-all hover:-translate-y-0.5"
+                  className="w-full flex items-center justify-center gap-2 py-3 rounded-xl border border-dashed font-semibold transition-all hover:-translate-y-0.5"
                   style={{ background: 'var(--bg-surface)', color: 'var(--text-main)', borderColor: 'var(--border-main)' }}
                   data-testid="notes-widget-new-btn"
                 >
@@ -337,7 +337,7 @@ const NotesWidget = () => {
 
               {loading && !creating && (
                 <div className="text-center py-8">
-                  <div className="w-8 h-8 border-4 border-t-transparent rounded-full animate-spin mx-auto" style={{ borderColor: 'var(--accent)', borderTopColor: 'transparent' }}></div>
+                  <div className="spinner !h-8 !w-8 mx-auto" />
                 </div>
               )}
 
@@ -353,12 +353,10 @@ const NotesWidget = () => {
                 <div
                   key={note.id}
                   data-testid={`notes-widget-item-${idx}`}
-                  className="rounded-2xl border-2 transition-all"
+                  className="rounded-[var(--ui-radius-inner)] border border-[color:var(--border-main)] transition-colors"
                   style={{
                     background: getColorValue(note.color),
-                    borderColor: '#0A0A0A',
-                    boxShadow: '3px 3px 0px #0A0A0A',
-                    color: '#0A0A0A',
+                    color: 'var(--text-main)',
                   }}
                 >
                   {expandedNoteId === note.id && editForm ? (
@@ -367,27 +365,27 @@ const NotesWidget = () => {
                         type="text"
                         value={editForm.title}
                         onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
-                        className="w-full bg-transparent border-0 outline-none font-black"
-                        style={{ fontFamily: 'Outfit, sans-serif', color: '#0A0A0A' }}
+                        className="w-full bg-transparent border-0 outline-none font-bold"
+                        style={{ fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)' }}
                         data-testid={`notes-widget-edit-title-${idx}`}
                       />
                       <textarea
                         value={editForm.content}
                         onChange={(e) => setEditForm({ ...editForm, content: e.target.value })}
                         className="w-full bg-transparent border-0 outline-none resize-none text-sm"
-                        style={{ color: '#0A0A0A', minHeight: '80px', fontFamily: 'DM Sans, sans-serif' }}
+                        style={{ color: 'var(--text-main)', minHeight: '80px', fontFamily: 'DM Sans, sans-serif' }}
                         data-testid={`notes-widget-edit-content-${idx}`}
                       />
-                      <div className="flex items-center justify-between pt-2 border-t-2" style={{ borderColor: '#0A0A0A' }}>
+                      <div className="flex items-center justify-between pt-2 border-t border-[color:var(--border-main)]">
                         <div className="flex items-center gap-1.5">
                           {COLOR_OPTIONS.map((c) => (
                             <button
                               key={c.key}
                               onClick={() => setEditForm({ ...editForm, color: c.key })}
-                              className="w-5 h-5 rounded-full border-2 transition-all"
+                              className="w-5 h-5 rounded-full border transition-all"
                               style={{
                                 background: c.value,
-                                borderColor: '#0A0A0A',
+                                borderColor: editForm.color === c.key ? 'var(--border-strong)' : 'var(--border-main)',
                                 transform: editForm.color === c.key ? 'scale(1.3)' : 'scale(1)',
                               }}
                             />
@@ -399,16 +397,16 @@ const NotesWidget = () => {
                               setExpandedNoteId(null);
                               setEditForm(null);
                             }}
-                            className="p-1.5 rounded-lg border-2"
-                            style={{ background: '#FDFBF7', color: '#0A0A0A', borderColor: '#0A0A0A' }}
+                            className="p-1.5 rounded-lg border"
+                            style={{ background: 'var(--bg-surface)', color: 'var(--text-main)', borderColor: 'var(--border-main)' }}
                             data-testid={`notes-widget-cancel-edit-${idx}`}
                           >
                             <X className="w-3 h-3" strokeWidth={2.5} />
                           </button>
                           <button
                             onClick={saveEdit}
-                            className="flex items-center gap-1 py-1.5 px-2.5 rounded-full border-2 font-semibold text-xs"
-                            style={{ background: '#0A0A0A', color: '#FDFBF7', borderColor: '#0A0A0A' }}
+                            className="flex items-center gap-1 py-1.5 px-2.5 rounded-[var(--ui-radius-control)] border font-semibold text-xs"
+                            style={{ background: 'var(--text-main)', color: 'var(--bg-main)', borderColor: 'var(--border-main)' }}
                             data-testid={`notes-widget-save-edit-${idx}`}
                           >
                             <Save className="w-3 h-3" strokeWidth={2.5} /> Save
@@ -419,17 +417,17 @@ const NotesWidget = () => {
                   ) : (
                     <div className="p-4 cursor-pointer" onClick={() => startEdit(note)}>
                       <div className="flex items-start justify-between gap-2 mb-2">
-                        <h3 className="font-black text-base leading-tight flex-1" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                        <h3 className="font-bold text-base leading-tight flex-1" style={{ fontFamily: 'Outfit, sans-serif' }}>
                           {note.title}
                         </h3>
                         <div className="flex items-center gap-1">
                           <button
                             onClick={(e) => togglePin(note, e)}
-                            className="p-1 rounded border-2 transition-all"
+                            className="p-1 rounded border transition-all"
                             style={{
-                              background: note.is_pinned ? '#0A0A0A' : 'transparent',
-                              color: note.is_pinned ? '#FDFBF7' : '#0A0A0A',
-                              borderColor: '#0A0A0A',
+                              background: note.is_pinned ? 'var(--text-main)' : 'transparent',
+                              color: note.is_pinned ? 'var(--bg-main)' : 'var(--text-main)',
+                              borderColor: 'var(--border-main)',
                             }}
                             data-testid={`notes-widget-pin-${idx}`}
                           >
@@ -437,8 +435,8 @@ const NotesWidget = () => {
                           </button>
                           <button
                             onClick={(e) => deleteNote(note, e)}
-                            className="p-1 rounded border-2"
-                            style={{ background: '#FDFBF7', color: '#0A0A0A', borderColor: '#0A0A0A' }}
+                            className="p-1 rounded border"
+                            style={{ background: 'var(--bg-surface)', color: 'var(--text-main)', borderColor: 'var(--border-main)' }}
                             data-testid={`notes-widget-delete-${idx}`}
                           >
                             <Trash2 className="w-3 h-3" strokeWidth={2.5} />

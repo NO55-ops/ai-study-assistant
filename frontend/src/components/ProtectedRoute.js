@@ -9,8 +9,8 @@ const ProtectedRoute = ({ children }) => {
     return (
       <div className="flex items-center justify-center min-h-screen" style={{ background: 'var(--bg-main)' }}>
         <div className="text-center">
-          <div className="w-16 h-16 border-4 border-[#FF5722] border-t-transparent rounded-full animate-spin mx-auto"></div>
-          <p className="mt-4 text-[#0A0A0A] font-semibold">Loading...</p>
+          <div className="spinner mx-auto"></div>
+          <p className="mt-4 text-[color:var(--text-main)] font-semibold">Loading...</p>
         </div>
       </div>
     );

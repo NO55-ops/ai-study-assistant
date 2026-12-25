@@ -111,10 +111,10 @@ const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
   };
 
   const difficultyModes = [
-    { value: 'beginner', label: 'Beginner', color: '#A2D2FF' },
-    { value: 'intermediate', label: 'Intermediate', color: '#CDB4DB' },
-    { value: 'advanced', label: 'Advanced', color: '#FF865E' },
-    { value: 'exam_prep', label: 'Exam Prep', color: '#FFC857' },
+    { value: 'beginner', label: 'Beginner' },
+    { value: 'intermediate', label: 'Intermediate' },
+    { value: 'advanced', label: 'Advanced' },
+    { value: 'exam_prep', label: 'Exam Prep' },
   ];
 
   const selectedDocument = documents.find((doc) => doc.id === selectedDoc) || null;
@@ -122,20 +122,20 @@ const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
   const tutorContent = (
     <div className="study-workspace__section">
           <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-16 h-16 bg-[#FF5722] rounded-2xl border-2 border-[#0A0A0A] neo-shadow mb-4">
-              <Brain className="w-8 h-8 text-[#FDFBF7]" strokeWidth={2.5} />
+            <div className="inline-flex items-center justify-center w-16 h-16 bg-[var(--accent)] rounded-2xl border border-[color:var(--border-main)] neo-shadow mb-4">
+              <Brain className="w-8 h-8 text-[color:var(--accent-ink)]" strokeWidth={2.5} />
             </div>
-            <h1 className="text-5xl font-black text-[#0A0A0A] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
+            <h1 className="text-5xl font-bold text-[color:var(--text-main)] tracking-tight mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
               AI Tutor
             </h1>
-            <p className="text-lg text-[#0A0A0A]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+            <p className="text-lg text-[color:var(--text-main)]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
               Get personalized help with your study materials
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
             <div>
-              <label className="block text-sm font-bold text-[#0A0A0A] mb-2 uppercase tracking-wide">Document</label>
+              <label className="block text-sm font-bold text-[color:var(--text-main)] mb-2 uppercase tracking-wide">Document</label>
               <select
                 value={selectedDoc}
                 onChange={(e) => { if (!embedded) setSelectedDoc(e.target.value); }}
@@ -153,19 +153,19 @@ const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
             </div>
 
             <div>
-              <label className="block text-sm font-bold text-[#0A0A0A] mb-2 uppercase tracking-wide">Difficulty Mode</label>
+              <label className="block text-sm font-bold text-[color:var(--text-main)] mb-2 uppercase tracking-wide">Difficulty Mode</label>
               <div className="flex gap-2">
                 {difficultyModes.map((mode) => (
                   <button
                     key={mode.value}
                     onClick={() => setDifficultyMode(mode.value)}
                     data-testid={`mode-${mode.value}-btn`}
-                    className={`flex-1 py-2 px-3 rounded-xl border-2 border-[#0A0A0A] font-semibold text-xs transition-all ${
+                    className={`flex-1 py-2 px-3 rounded-xl border border-[color:var(--border-main)] font-semibold text-xs transition-all ${
                       difficultyMode === mode.value
-                        ? 'neo-shadow text-[#0A0A0A]'
-                        : 'bg-white text-[#0A0A0A] hover:-translate-y-1'
+                        ? 'text-[color:var(--accent-ink)]'
+                        : 'bg-[var(--bg-surface)] text-[color:var(--text-main)] hover:-translate-y-1'
                     }`}
-                    style={difficultyMode === mode.value ? { background: mode.color } : {}}
+                    style={difficultyMode === mode.value ? { background: 'var(--accent)', borderColor: 'var(--accent-hover)' } : {}}
                   >
                     {mode.label}
                   </button>
@@ -177,11 +177,11 @@ const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
           <div className="card mb-6" style={{ minHeight: '400px', maxHeight: '500px', overflowY: 'auto' }} data-testid="chat-container">
             {messages.length === 0 ? (
               <div className="text-center py-16">
-                <Brain className="w-20 h-20 text-[#0A0A0A] mx-auto mb-4 opacity-20" strokeWidth={1.5} />
-                <h3 className="text-xl font-black text-[#0A0A0A] mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
+                <Brain className="w-20 h-20 text-[color:var(--text-main)] mx-auto mb-4 opacity-20" strokeWidth={1.5} />
+                <h3 className="text-xl font-bold text-[color:var(--text-main)] mb-2" style={{ fontFamily: 'Outfit, sans-serif' }}>
                   Ask me anything!
                 </h3>
-                <p className="text-[#0A0A0A]">I'm here to help you understand your study material</p>
+                <p className="text-[color:var(--text-main)]">I'm here to help you understand your study material</p>
               </div>
             ) : (
               <div className="space-y-4">
@@ -192,10 +192,10 @@ const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
                     data-testid={`message-${idx}`}
                   >
                     <div
-                      className={`max-w-[80%] p-4 rounded-2xl border-2 border-[#0A0A0A] ${
+                      className={`max-w-[80%] p-4 rounded-2xl border border-[color:var(--border-main)] ${
                         msg.role === 'user'
-                          ? 'bg-[#FF5722] text-[#FDFBF7] neo-shadow'
-                          : 'bg-white text-[#0A0A0A]'
+                          ? 'bg-[var(--accent)] text-[color:var(--accent-ink)]'
+                          : 'bg-[var(--bg-surface)] text-[color:var(--text-main)]'
                       }`}
                     >
                       <p className="whitespace-pre-wrap" style={{ fontFamily: 'DM Sans, sans-serif' }}>
@@ -227,7 +227,7 @@ const Tutor = ({ embedded = false, fixedDocumentId = null } = {}) => {
               data-testid="send-question-btn"
             >
               {loading ? (
-                <div className="w-5 h-5 border-2 border-[#FDFBF7] border-t-transparent rounded-full animate-spin"></div>
+                <div className="w-5 h-5 border border-[color:var(--accent-ink)] border-t-transparent rounded-full animate-spin"></div>
               ) : (
                 <Send className="w-5 h-5" strokeWidth={2.5} />
               )}
