@@ -217,107 +217,25 @@ DEFAULT_LIBRARY_CATALOG = {
     ]
 }
 
+# Expanded Cambridge IGCSE catalogue lives in its own module so the base Maths
+# catalogue stays readable. Import it without changing any existing Maths rows.
+try:
+    from library_igcse_data import IGCSE_SUBJECTS
+except ImportError:  # pragma: no cover - package-style or file-based imports in tests
+    try:
+        from .library_igcse_data import IGCSE_SUBJECTS
+    except ImportError:
+        import importlib.util as _igcse_import_util
 
-# Additive IGCSE subjects. Existing Maths catalogue is deliberately preserved.
-DEFAULT_LIBRARY_CATALOG["qualifications"][0]["subjects"].extend([
-        {
-            "id": "english-language-0500", "slug": "english-language-0500", "name": "English Language (0500)", "code": "0500", "status": "published",
-            "description": "Draft topic guide for revision. Confirm exact syllabus coverage against the official Cambridge specification for the relevant exam series.",
-            "topics": [
-                {"id": "reading-comprehension", "slug": "reading-comprehension", "title": "Reading comprehension", "status": "published", "summary": "Identify explicit and implicit meanings, distinguish fact from opinion, infer attitudes, and support interpretations with precise textual evidence.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "writer-effects", "slug": "writer-effects", "title": "Writer's effects and language analysis", "status": "published", "summary": "Analyse how vocabulary, imagery, sentence structure and tone shape meaning and influence the reader.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "summary-writing", "slug": "summary-writing", "title": "Summary writing", "status": "published", "summary": "Select relevant points, combine related ideas, paraphrase accurately and write concisely for the task.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "directed-writing", "slug": "directed-writing", "title": "Directed writing", "status": "published", "summary": "Adapt form, register, tone and content to a specified audience and purpose, using evidence from the source material.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "descriptive-narrative-writing", "slug": "descriptive-narrative-writing", "title": "Descriptive and narrative writing", "status": "published", "summary": "Plan coherent writing with controlled structure, precise vocabulary, varied sentences and deliberate detail.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."}
-            ]
-        },
-        {
-            "id": "biology-0610", "slug": "biology-0610", "name": "Biology (0610)", "code": "0610", "status": "published",
-            "description": "Draft topic guide for revision. Confirm exact syllabus coverage against the official Cambridge specification for the relevant exam series.",
-            "topics": [
-                {"id": "cell-structure-organisation", "slug": "cell-structure-organisation", "title": "Cell structure and organisation", "status": "published", "summary": "Compare animal, plant and specialised cells; explain functions of cell structures, levels of organisation and microscopy.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "movement-substances", "slug": "movement-substances", "title": "Movement of substances", "status": "published", "summary": "Explain diffusion, osmosis and active transport, including factors that affect movement across cell membranes.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "biological-molecules-enzymes", "slug": "biological-molecules-enzymes", "title": "Biological molecules and enzymes", "status": "published", "summary": "Describe carbohydrates, proteins and lipids, and explain enzyme action, specificity and effects of temperature and pH.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "plant-nutrition-transport", "slug": "plant-nutrition-transport", "title": "Plant nutrition and transport", "status": "published", "summary": "Explain photosynthesis, limiting factors, mineral requirements and transport through xylem and phloem.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "human-nutrition-digestion", "slug": "human-nutrition-digestion", "title": "Human nutrition and digestion", "status": "published", "summary": "Describe a balanced diet, digestive organs, enzyme roles and absorption in the small intestine.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "respiration-gas-exchange", "slug": "respiration-gas-exchange", "title": "Respiration and gas exchange", "status": "published", "summary": "Compare aerobic and anaerobic respiration and explain gas exchange and the role of the circulatory system.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "inheritance-evolution", "slug": "inheritance-evolution", "title": "Inheritance and evolution", "status": "published", "summary": "Explain DNA, genes, chromosomes, inheritance patterns, variation, natural selection and selective breeding.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."}
-            ]
-        },
-        {
-            "id": "chemistry-0620", "slug": "chemistry-0620", "name": "Chemistry (0620)", "code": "0620", "status": "published",
-            "description": "Draft topic guide for revision. Confirm exact syllabus coverage against the official Cambridge specification for the relevant exam series.",
-            "topics": [
-                {"id": "states-of-matter", "slug": "states-of-matter", "title": "States of matter", "status": "published", "summary": "Use particle theory to explain solids, liquids, gases, changes of state, diffusion and gas behaviour.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "atomic-structure-bonding", "slug": "atomic-structure-bonding", "title": "Atomic structure and bonding", "status": "published", "summary": "Describe atomic structure, isotopes, electron arrangements, ionic and covalent bonding, and metallic structure.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "formulae-equations-moles", "slug": "formulae-equations-moles", "title": "Formulae, equations and the mole", "status": "published", "summary": "Write formulae and balanced equations, calculate relative masses, reacting quantities and empirical formulae.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "acids-bases-salts", "slug": "acids-bases-salts", "title": "Acids, bases and salts", "status": "published", "summary": "Explain pH, neutralisation, indicators, preparation of salts and reactions of acids.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "redox-electrolysis", "slug": "redox-electrolysis", "title": "Redox and electrolysis", "status": "published", "summary": "Identify oxidation and reduction, explain electrolysis and predict products using ions and electrode reactions.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "rates-equilibrium", "slug": "rates-equilibrium", "title": "Rates of reaction and equilibrium", "status": "published", "summary": "Explain collision theory, factors affecting rate, reversible reactions and the effect of changing conditions on equilibrium.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "organic-chemistry", "slug": "organic-chemistry", "title": "Organic chemistry", "status": "published", "summary": "Recognise homologous series and functional groups, and describe key reactions of alkanes, alkenes, alcohols and carboxylic acids.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."}
-            ]
-        },
-        {
-            "id": "physics-0625", "slug": "physics-0625", "name": "Physics (0625)", "code": "0625", "status": "published",
-            "description": "Draft topic guide for revision. Confirm exact syllabus coverage against the official Cambridge specification for the relevant exam series.",
-            "topics": [
-                {"id": "motion-forces-momentum", "slug": "motion-forces-momentum", "title": "Motion, forces and momentum", "status": "published", "summary": "Interpret distance-time and speed-time graphs, calculate acceleration and explain forces, momentum and Newton's laws.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "energy-work-power", "slug": "energy-work-power", "title": "Energy, work and power", "status": "published", "summary": "Apply conservation of energy and calculate work done, power, efficiency and energy transfers.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "thermal-physics", "slug": "thermal-physics", "title": "Thermal physics", "status": "published", "summary": "Explain particle motion, temperature, internal energy, thermal expansion and heat transfer by conduction, convection and radiation.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "waves-light-sound", "slug": "waves-light-sound", "title": "Waves, light and sound", "status": "published", "summary": "Describe wave properties, reflection, refraction, diffraction, sound and the electromagnetic spectrum.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "electricity-circuits", "slug": "electricity-circuits", "title": "Electricity and circuits", "status": "published", "summary": "Analyse current, potential difference and resistance; apply circuit rules and explain electrical power and energy.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "magnetism-electromagnetism", "slug": "magnetism-electromagnetism", "title": "Magnetism and electromagnetism", "status": "published", "summary": "Explain magnetic fields, electromagnets, motor effect, electromagnetic induction and transformers.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "atomic-nuclear-physics", "slug": "atomic-nuclear-physics", "title": "Atomic and nuclear physics", "status": "published", "summary": "Describe atomic structure, isotopes, radioactivity, nuclear equations, half-life and radiation safety.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."}
-            ]
-        },
-        {
-            "id": "history-0470", "slug": "history-0470", "name": "History (0470)", "code": "0470", "status": "published",
-            "description": "Draft topic guide for revision. Confirm exact syllabus coverage against the official Cambridge specification for the relevant exam series.",
-            "topics": [
-                {"id": "source-analysis", "slug": "source-analysis", "title": "Historical source analysis", "status": "published", "summary": "Assess a source's content, provenance, purpose and reliability, and compare sources using contextual knowledge.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "causation-consequence", "slug": "causation-consequence", "title": "Causes and consequences", "status": "published", "summary": "Construct supported explanations that distinguish long-term, short-term and trigger causes and evaluate consequences.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "change-continuity", "slug": "change-continuity", "title": "Change and continuity", "status": "published", "summary": "Explain what changed and what remained consistent over time, using accurate evidence and chronology.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "international-relations", "slug": "international-relations", "title": "International relations", "status": "published", "summary": "Investigate causes, events and consequences of international tensions and cooperation within the selected syllabus depth study.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "depth-study", "slug": "depth-study", "title": "Depth study skills", "status": "published", "summary": "Build precise contextual knowledge and balanced arguments about key individuals, developments and turning points in the chosen depth study.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."}
-            ]
-        },
-        {
-            "id": "geography-0460", "slug": "geography-0460", "name": "Geography (0460)", "code": "0460", "status": "published",
-            "description": "Draft topic guide for revision. Confirm exact syllabus coverage against the official Cambridge specification for the relevant exam series.",
-            "topics": [
-                {"id": "population-settlement", "slug": "population-settlement", "title": "Population and settlement", "status": "published", "summary": "Explain population distribution, structure, change, migration, settlement patterns and urban growth.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "natural-environments", "slug": "natural-environments", "title": "Natural environments", "status": "published", "summary": "Study rivers, coasts, weather, climate, ecosystems and the physical processes shaping landscapes.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "economic-development", "slug": "economic-development", "title": "Economic development", "status": "published", "summary": "Compare levels of development and examine employment, industry, globalisation, inequality and development strategies.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "resource-management", "slug": "resource-management", "title": "Resource management", "status": "published", "summary": "Evaluate the sustainable management of water, energy and food resources at different scales.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "geographical-skills", "slug": "geographical-skills", "title": "Geographical skills and fieldwork", "status": "published", "summary": "Interpret maps, graphs, photographs and data; plan fieldwork, present findings and evaluate methods.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."}
-            ]
-        },
-        {
-            "id": "economics-0455", "slug": "economics-0455", "name": "Economics (0455)", "code": "0455", "status": "published",
-            "description": "Draft topic guide for revision. Confirm exact syllabus coverage against the official Cambridge specification for the relevant exam series.",
-            "topics": [
-                {"id": "basic-economic-problem", "slug": "basic-economic-problem", "title": "The basic economic problem", "status": "published", "summary": "Explain scarcity, choice, opportunity cost, factors of production and the role of economic agents.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "demand-supply-market-equilibrium", "slug": "demand-supply-market-equilibrium", "title": "Demand, supply and market equilibrium", "status": "published", "summary": "Analyse demand and supply curves, market equilibrium, shifts, price changes and elasticity.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "market-failure-government", "slug": "market-failure-government", "title": "Market failure and government intervention", "status": "published", "summary": "Explain externalities, public goods and information gaps, and evaluate taxes, subsidies, regulation and other policies.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "macroeconomic-aims-indicators", "slug": "macroeconomic-aims-indicators", "title": "Macroeconomic aims and indicators", "status": "published", "summary": "Explain economic growth, inflation, unemployment and balance of payments, including how they are measured.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "macroeconomic-policies", "slug": "macroeconomic-policies", "title": "Macroeconomic policies", "status": "published", "summary": "Compare fiscal, monetary and supply-side policies and assess their likely effects and limitations.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "international-trade-globalisation", "slug": "international-trade-globalisation", "title": "International trade and globalisation", "status": "published", "summary": "Explain specialisation, exchange rates, trade barriers, protectionism and the effects of global interdependence.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."}
-            ]
-        },
-        {
-            "id": "computer-science-0478", "slug": "computer-science-0478", "name": "Computer Science (0478)", "code": "0478", "status": "published",
-            "description": "Draft topic guide for revision. Confirm exact syllabus coverage against the official Cambridge specification for the relevant exam series.",
-            "topics": [
-                {"id": "data-representation", "slug": "data-representation", "title": "Data representation", "status": "published", "summary": "Convert between number systems and explain binary arithmetic, text, images, sound and data storage.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "data-transmission", "slug": "data-transmission", "title": "Data transmission", "status": "published", "summary": "Explain packets, protocols, error detection, encryption and methods of data transmission.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "hardware-software", "slug": "hardware-software", "title": "Hardware and software", "status": "published", "summary": "Describe computer architecture, processors, memory, storage, operating systems and types of software.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "networks-cybersecurity", "slug": "networks-cybersecurity", "title": "Networks and cybersecurity", "status": "published", "summary": "Explain network types, topologies, threats, vulnerabilities and appropriate security measures.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "algorithms-programming", "slug": "algorithms-programming", "title": "Algorithms and programming", "status": "published", "summary": "Design and trace algorithms using pseudocode, flowcharts, selection, iteration, arrays and subprograms.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "databases", "slug": "databases", "title": "Databases", "status": "published", "summary": "Explain relational database structures, keys, validation, verification and query concepts.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."},
-                {"id": "boolean-logic", "slug": "boolean-logic", "title": "Boolean logic", "status": "published", "summary": "Use logic gates, truth tables and Boolean expressions to analyse and design simple logic circuits.", "syllabus_note": "Draft revision guidance. Check the official Cambridge syllabus and the exam series selected by your school before relying on topic coverage."}
-            ]
-        }
-])
+        _igcse_spec = _igcse_import_util.spec_from_file_location(
+            "library_igcse_data", Path(__file__).with_name("library_igcse_data.py")
+        )
+        _igcse_module = _igcse_import_util.module_from_spec(_igcse_spec)
+        _igcse_spec.loader.exec_module(_igcse_module)
+        IGCSE_SUBJECTS = _igcse_module.IGCSE_SUBJECTS
+
+DEFAULT_LIBRARY_CATALOG["qualifications"][0]["subjects"].extend(IGCSE_SUBJECTS)
+
 
 KNOWN_SAMPLE_LIBRARY_PLACEHOLDER_SLUGS = {
     "library_qualifications": {"cambridge-igcse"},
@@ -1737,6 +1655,74 @@ def _db_find_one(db: Any, table_name: str, query: Dict[str, Any]) -> Optional[Di
     return None
 
 
+def _db_insert_many(db: Any, table_name: str, items: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    docs = [dict(item) for item in items or [] if isinstance(item, dict)]
+    if not docs:
+        return []
+    if hasattr(db, table_name):
+        collection = getattr(db, table_name)
+        if hasattr(collection, "insert_many"):
+            inserted = _call_db_action(collection.insert_many, docs)
+            normalized = _unwrap_db_rows(inserted)
+            return normalized if normalized else docs
+        if hasattr(collection, "insert_one"):
+            return [_db_insert(db, table_name, doc) for doc in docs]
+    if hasattr(db, "insert_many"):
+        payload = [{**doc, "_table": table_name} for doc in docs]
+        inserted = _call_db_action(db.insert_many, payload)
+        normalized = _unwrap_db_rows(inserted)
+        return normalized if normalized else payload
+    rows = getattr(db, "rows", None)
+    if isinstance(rows, dict):
+        table_rows = rows.setdefault(table_name, [])
+        stored = []
+        for doc in docs:
+            row_payload = dict(doc)
+            row_payload["_table"] = table_name
+            table_rows.append(row_payload)
+            stored.append(row_payload)
+        return stored
+    raise RuntimeError("Library catalog database is not configured.")
+
+
+def _library_seed_slug(record: Any) -> str:
+    if not isinstance(record, dict):
+        return ""
+    return str(record.get("slug") or record.get("id") or "").strip().lower()
+
+
+def _library_seed_parent_links(record: Any, parent_field: str) -> set:
+    if not isinstance(record, dict):
+        return set()
+    links = set()
+    for field in (parent_field, parent_field.replace("_slug", "_id")):
+        value = record.get(field)
+        if value is not None and str(value).strip():
+            links.add(str(value).strip().lower())
+    return links
+
+
+def _existing_library_seed_row(
+    rows: List[Dict[str, Any]],
+    slug: str,
+    parent_field: str,
+    parent_slug: str,
+    parent_record: Optional[Dict[str, Any]],
+) -> Optional[Dict[str, Any]]:
+    target_slug = str(slug or "").strip().lower()
+    parent_links = {str(parent_slug or "").strip().lower()}
+    if isinstance(parent_record, dict):
+        for id_field in ("id", "_id"):
+            if parent_record.get(id_field):
+                parent_links.add(str(parent_record[id_field]).strip().lower())
+    for row in rows or []:
+        if _library_seed_slug(row) != target_slug:
+            continue
+        if _library_seed_parent_links(row, parent_field) & parent_links:
+            return row
+    return None
+
+
 def import_library_seed(seed: Any, db: Optional[Any] = None, report: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     validated = validate_library_seed(seed)
     active_db = db if db is not None else globals().get("db")
@@ -1751,102 +1737,92 @@ def import_library_seed(seed: Any, db: Optional[Any] = None, report: Optional[Di
     }
     imported = {"qualifications": []}
 
+    existing_qualifications = [dict(row) for row in _db_table_rows(active_db, "library_qualifications")]
+    existing_subjects = [dict(row) for row in _db_table_rows(active_db, "library_subjects")]
+    existing_topics = [dict(row) for row in _db_table_rows(active_db, "library_topics")]
+    existing_resources = [dict(row) for row in _db_table_rows(active_db, "library_resources")]
+    pending: Dict[str, List[Dict[str, Any]]] = {
+        "library_qualifications": [],
+        "library_subjects": [],
+        "library_topics": [],
+        "library_resources": [],
+    }
+
     for qualification in validated["qualifications"]:
-        qualification_key = {"slug": qualification["slug"]}
-        try:
-            existing_qualification = _db_find_one(active_db, "library_qualifications", qualification_key)
-            if existing_qualification is None:
-                qual_doc = {"slug": qualification["slug"], "name": qualification["name"], "status": qualification.get("status", "published")}
-                _db_insert(active_db, "library_qualifications", qual_doc)
-                counters["created"]["library_qualifications"] += 1
-            elif _library_record_is_known_sample_placeholder("library_qualifications", existing_qualification):
-                _db_update(active_db, "library_qualifications", qualification_key, {
-                    "name": qualification["name"],
-                    "status": qualification.get("status", "published"),
-                })
-                counters["skipped"]["library_qualifications"] += 1
-            else:
-                counters["skipped"]["library_qualifications"] += 1
-        except Exception as exc:
-            counters["failed"]["library_qualifications"] += 1
-            counters["errors"].append({"table": "library_qualifications", "slug": qualification["slug"], "error": str(exc)})
+        qual_doc = {"slug": qualification["slug"], "name": qualification["name"], "status": qualification.get("status", "published")}
+        existing_qualification = next(
+            (row for row in existing_qualifications if _library_seed_slug(row) == qual_doc["slug"].strip().lower()),
+            None,
+        )
+        if existing_qualification is None:
+            pending["library_qualifications"].append(qual_doc)
+            existing_qualifications.append(dict(qual_doc))
+        else:
+            counters["skipped"]["library_qualifications"] += 1
 
         for subject in qualification["subjects"]:
-            subject_key = {"slug": subject["slug"], "qualification_slug": qualification["slug"]}
-            try:
-                existing_subject = _db_find_one(active_db, "library_subjects", subject_key)
-                if existing_subject is None:
-                    _db_insert(active_db, "library_subjects", {
-                        "slug": subject["slug"],
-                        "qualification_slug": qualification["slug"],
-                        "name": subject["name"],
-                        "status": subject.get("status", "published"),
-                    })
-                    counters["created"]["library_subjects"] += 1
-                elif _library_record_is_known_sample_placeholder("library_subjects", existing_subject):
-                    _db_update(active_db, "library_subjects", subject_key, {
-                        "name": subject["name"],
-                        "status": subject.get("status", "published"),
-                    })
-                    counters["skipped"]["library_subjects"] += 1
-                else:
-                    counters["skipped"]["library_subjects"] += 1
-            except Exception as exc:
-                counters["failed"]["library_subjects"] += 1
-                counters["errors"].append({"table": "library_subjects", "slug": subject["slug"], "error": str(exc)})
+            subject_doc = {
+                "slug": subject["slug"],
+                "qualification_slug": qualification["slug"],
+                "name": subject["name"],
+                "status": subject.get("status", "published"),
+            }
+            existing_subject = _existing_library_seed_row(existing_subjects, subject_doc["slug"], "qualification_slug", qualification["slug"], existing_qualification)
+            if existing_subject is None:
+                pending["library_subjects"].append(subject_doc)
+                existing_subjects.append(dict(subject_doc))
+            else:
+                counters["skipped"]["library_subjects"] += 1
 
             for topic in subject["topics"]:
-                topic_key = {"slug": topic["slug"], "subject_slug": subject["slug"]}
-                try:
-                    existing_topic = _db_find_one(active_db, "library_topics", topic_key)
-                    if existing_topic is None:
-                        _db_insert(active_db, "library_topics", {
-                            "slug": topic["slug"],
-                            "subject_slug": subject["slug"],
-                            "title": topic["title"],
-                            "status": topic.get("status", "published"),
-                        })
-                        counters["created"]["library_topics"] += 1
-                    elif _library_record_is_known_sample_placeholder("library_topics", existing_topic):
-                        _db_update(active_db, "library_topics", topic_key, {
-                            "title": topic["title"],
-                            "status": topic.get("status", "published"),
-                        })
-                        counters["skipped"]["library_topics"] += 1
-                    else:
-                        counters["skipped"]["library_topics"] += 1
-                except Exception as exc:
-                    counters["failed"]["library_topics"] += 1
-                    counters["errors"].append({"table": "library_topics", "slug": topic["slug"], "error": str(exc)})
+                topic_doc = {
+                    "slug": topic["slug"],
+                    "subject_slug": subject["slug"],
+                    "title": topic["title"],
+                    "status": topic.get("status", "published"),
+                }
+                existing_topic = _existing_library_seed_row(existing_topics, topic_doc["slug"], "subject_slug", subject["slug"], existing_subject)
+                if existing_topic is None:
+                    pending["library_topics"].append(topic_doc)
+                    existing_topics.append(dict(topic_doc))
+                else:
+                    counters["skipped"]["library_topics"] += 1
 
                 for resource in topic["resources"]:
-                    resource_key = {"slug": resource.get("slug") or resource.get("title", topic["slug"]), "topic_slug": topic["slug"]}
-                    try:
-                        existing_resource = _db_find_one(active_db, "library_resources", resource_key)
-                        if existing_resource is None:
-                            _db_insert(active_db, "library_resources", {
-                                "slug": resource.get("slug") or resource.get("title", topic["slug"]),
-                                "topic_slug": topic["slug"],
-                                "resource_type": resource["resource_type"],
-                                "title": resource["title"],
-                                "status": resource.get("status", "published"),
-                                "payload": resource["payload"],
-                            })
-                            counters["created"]["library_resources"] += 1
-                        elif _library_record_is_known_sample_placeholder("library_resources", existing_resource):
-                            _db_update(active_db, "library_resources", resource_key, {
-                                "resource_type": resource["resource_type"],
-                                "title": resource["title"],
-                                "status": resource.get("status", "published"),
-                                "payload": resource["payload"],
-                            })
-                            counters["skipped"]["library_resources"] += 1
-                        else:
-                            counters["skipped"]["library_resources"] += 1
-                    except Exception as exc:
-                        counters["failed"]["library_resources"] += 1
-                        counters["errors"].append({"table": "library_resources", "slug": resource.get("slug") or resource.get("title", topic["slug"]), "error": str(exc)})
+                    resource_slug = resource.get("slug") or resource.get("title", topic["slug"])
+                    resource_doc = {
+                        "slug": resource_slug,
+                        "topic_slug": topic["slug"],
+                        "resource_type": resource["resource_type"],
+                        "title": resource["title"],
+                        "status": resource.get("status", "published"),
+                        "payload": resource["payload"],
+                    }
+                    existing_resource = _existing_library_seed_row(existing_resources, resource_slug, "topic_slug", topic["slug"], existing_topic)
+                    if existing_resource is None:
+                        pending["library_resources"].append(resource_doc)
+                        existing_resources.append({key: value for key, value in resource_doc.items() if key != "payload"})
+                    else:
+                        counters["skipped"]["library_resources"] += 1
         imported["qualifications"].append(qualification)
+
+    for table_name in ("library_qualifications", "library_subjects", "library_topics", "library_resources"):
+        docs = pending[table_name]
+        if not docs:
+            continue
+        for start in range(0, len(docs), 100):
+            chunk = docs[start:start + 100]
+            try:
+                _db_insert_many(active_db, table_name, chunk)
+                counters["created"][table_name] += len(chunk)
+            except Exception:
+                for doc in chunk:
+                    try:
+                        _db_insert(active_db, table_name, doc)
+                        counters["created"][table_name] += 1
+                    except Exception as exc:
+                        counters["failed"][table_name] += 1
+                        counters["errors"].append({"table": table_name, "slug": doc.get("slug"), "error": str(exc)})
 
     if report is None:
         return imported
@@ -1866,6 +1842,41 @@ def import_default_library_catalog(seed: Optional[Any] = None, db: Optional[Any]
     if any(report["failed"].values()):
         report["status"] = "partial_failure"
     return report
+
+
+async def sync_default_library_catalog_at_startup() -> Dict[str, Any]:
+    """Add missing default catalogue rows on hosted databases without touching existing data."""
+    if not HAS_REAL_SUPABASE:
+        return {"status": "skipped", "reason": "database not configured"}
+    try:
+        report = import_default_library_catalog(db=db)
+    except Exception as exc:
+        logger.exception("Default library catalogue sync failed; startup will continue.")
+        return {"status": "error", "error": str(exc)}
+    created = report.get("created", {})
+    logger.info(
+        "Library catalogue sync: subjects created=%s topics created=%s resources created=%s skipped resources=%s failed=%s",
+        created.get("library_subjects", 0),
+        created.get("library_topics", 0),
+        created.get("library_resources", 0),
+        report.get("skipped", {}).get("library_resources", 0),
+        report.get("failed", {}),
+    )
+    return report
+
+
+def _default_library_catalog_text() -> tuple:
+    qualification_descriptions = {}
+    subject_descriptions = {}
+    for qualification in DEFAULT_LIBRARY_CATALOG.get("qualifications", []) or []:
+        qualification_slug = str(qualification.get("slug") or "")
+        if qualification_slug and qualification.get("description"):
+            qualification_descriptions[qualification_slug] = qualification["description"]
+        for subject in qualification.get("subjects", []) or []:
+            subject_slug = str(subject.get("slug") or "")
+            if subject_slug and subject.get("description"):
+                subject_descriptions[subject_slug] = subject["description"]
+    return qualification_descriptions, subject_descriptions
 
 
 def get_published_library_catalog(db: Optional[Any] = None) -> Dict[str, Any]:
@@ -1903,48 +1914,68 @@ def get_published_library_catalog(db: Optional[Any] = None) -> Dict[str, Any]:
         raise RuntimeError("Library catalog database is not configured.")
 
     try:
+        qualification_rows = _db_table_rows(active_db, "library_qualifications")
+        subject_table_rows = _db_table_rows(active_db, "library_subjects")
+        topic_table_rows = _db_table_rows(active_db, "library_topics")
+        resource_table_rows = _db_table_rows(active_db, "library_resources")
+
+        subjects_by_parent: Dict[str, List[Dict[str, Any]]] = {}
+        for subject_row in subject_table_rows:
+            subject_record = dict(subject_row)
+            parent_slug = str(subject_record.get("qualification_slug") or subject_record.get("qualification_id") or "")
+            subjects_by_parent.setdefault(parent_slug, []).append(subject_record)
+
+        topics_by_parent: Dict[str, List[Dict[str, Any]]] = {}
+        for topic_row in topic_table_rows:
+            topic_record = dict(topic_row)
+            parent_slug = str(topic_record.get("subject_slug") or topic_record.get("subject_id") or "")
+            topics_by_parent.setdefault(parent_slug, []).append(topic_record)
+
+        resources_by_parent: Dict[str, List[Dict[str, Any]]] = {}
+        for resource_row in resource_table_rows:
+            resource_record = dict(resource_row)
+            parent_slug = str(resource_record.get("topic_slug") or resource_record.get("topic_id") or "")
+            resources_by_parent.setdefault(parent_slug, []).append(resource_record)
+
+        qualification_descriptions, subject_descriptions = _default_library_catalog_text()
         qualifications = []
-        for row in _db_table_rows(active_db, "library_qualifications"):
+        for row in qualification_rows:
             row = dict(row)
             slug = str(row.get("slug") or row.get("id") or "")
             if not slug:
                 continue
             subject_rows = []
-            for subject_row in _db_table_rows(active_db, "library_subjects"):
-                subject_record = dict(subject_row)
-                if str(subject_record.get("qualification_slug") or subject_record.get("qualification_id")) == slug:
-                    subject_slug = str(subject_record.get("slug") or subject_record.get("id") or "")
-                    if not subject_slug:
+            for subject_record in subjects_by_parent.get(slug, []):
+                subject_slug = str(subject_record.get("slug") or subject_record.get("id") or "")
+                if not subject_slug:
+                    continue
+                topics = []
+                for topic_record in topics_by_parent.get(subject_slug, []):
+                    topic_slug = str(topic_record.get("slug") or topic_record.get("id") or "")
+                    if not topic_slug:
                         continue
-                    topics = []
-                    for topic_row in _db_table_rows(active_db, "library_topics"):
-                        topic_record = dict(topic_row)
-                        if str(topic_record.get("subject_slug") or topic_record.get("subject_id")) == subject_slug:
-                            topic_slug = str(topic_record.get("slug") or topic_record.get("id") or "")
-                            if not topic_slug:
-                                continue
-                            resource_rows = []
-                            for resource_row in _db_table_rows(active_db, "library_resources"):
-                                resource_record = dict(resource_row)
-                                if str(resource_record.get("topic_slug") or resource_record.get("topic_id")) == topic_slug:
-                                    resource_rows.append({
-                                        "slug": str(resource_record.get("slug") or resource_record.get("id") or topic_slug),
-                                        "resource_type": resource_record.get("resource_type", "notes"),
-                                        "title": resource_record.get("title", "Untitled"),
-                                        "status": resource_record.get("status", "published"),
-                                        "payload": resource_record.get("payload", {}),
-                                    })
-                            flattened_topic = _flatten_library_topic_response(topic_record, resource_rows)
-                            topics.append(flattened_topic)
-                    subject_rows.append({
-                        "slug": subject_slug,
-                        "name": subject_record.get("name", subject_slug),
-                        "status": subject_record.get("status", "published"),
-                        "topics": topics,
-                    })
+                    resource_rows = [
+                        {
+                            "slug": str(resource_record.get("slug") or resource_record.get("id") or topic_slug),
+                            "resource_type": resource_record.get("resource_type", "notes"),
+                            "title": resource_record.get("title", "Untitled"),
+                            "status": resource_record.get("status", "published"),
+                            "payload": resource_record.get("payload", {}),
+                        }
+                        for resource_record in resources_by_parent.get(topic_slug, [])
+                    ]
+                    topics.append(_flatten_library_topic_response(topic_record, resource_rows))
+                subject_rows.append({
+                    "slug": subject_slug,
+                    "name": subject_record.get("name", subject_slug),
+                    "description": subject_record.get("description") or subject_descriptions.get(subject_slug, ""),
+                    "status": subject_record.get("status", "published"),
+                    "topics": topics,
+                })
             qualifications.append({
                 "slug": slug,
                 "name": row.get("name", slug),
+                "description": row.get("description") or qualification_descriptions.get(slug, ""),
                 "status": row.get("status", "published"),
                 "subjects": subject_rows,
             })
@@ -1982,6 +2013,8 @@ def _flatten_library_topic_response(topic_record: Optional[Dict[str, Any]], reso
                 flattened["summary"] = payload["content"]
             elif isinstance(payload.get("summary"), str):
                 flattened["summary"] = payload["summary"]
+            if isinstance(payload.get("syllabus_note"), str) and payload["syllabus_note"].strip():
+                flattened["syllabus_note"] = payload["syllabus_note"]
         elif resource_type == "notes":
             if isinstance(payload.get("notes"), list):
                 flattened["notes"] = payload["notes"]
@@ -2368,13 +2401,26 @@ class SupabaseCollection:
         rows = await q.to_list(1)
         return rows[0] if rows else None
 
-    async def insert_one(self, document: Dict[str, Any]):
+    async     def insert_one(self, document: Dict[str, Any]):
         table = SupabaseQuery._build_table(self.name)
         payload = normalize_supabase_id(document) or dict(document)
         payload.pop("_id", None)
         result = table.insert(payload).execute()
         data = result.data or []
         return data[0] if data else None
+
+    async def insert_many(self, documents: List[Dict[str, Any]]):
+        if not documents:
+            return []
+        table = SupabaseQuery._build_table(self.name)
+        payloads = []
+        for document in documents:
+            payload = normalize_supabase_id(document) or dict(document)
+            payload.pop("_id", None)
+            payloads.append(payload)
+        result = table.insert(payloads).execute()
+        return result.data or []
+
 
     async def update_one(self, query: Dict[str, Any], update: Dict[str, Any]):
         update_payload = update.get("$set", update) if isinstance(update, dict) and "$set" in update else update
@@ -11066,6 +11112,8 @@ async def startup():
     await db.revision_recommendations.create_index("user_id")
 
     logger.info("Database indexes created")
+
+    await sync_default_library_catalog_at_startup()
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

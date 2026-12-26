@@ -55,7 +55,7 @@ const LibraryTopic = () => {
           </div>
           <p className="text-base text-[color:var(--text-main)]">{topic.summary}</p>
           <p className="mt-4 rounded-2xl border border-dashed border-[color:var(--border-main)] bg-[var(--muted-bg)] p-3 text-sm text-[color:var(--text-main)]">
-            <strong>Note:</strong> This is a sample catalog entry. Confirm the exact syllabus version before labeling it as fully syllabus-aligned.
+            <strong>Note:</strong> {topic.syllabus_note || 'This is a sample catalog entry. Confirm the exact syllabus version before labeling it as fully syllabus-aligned.'}
           </p>
         </div>
 

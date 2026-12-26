@@ -552,11 +552,13 @@ def test_default_catalog_import_pipeline_is_repeatable_and_deterministic():
     report_two = backend_server.import_default_library_catalog(seed=seed, db=fake_db)
 
     assert report_one["created"]["library_qualifications"] == 1
+    assert report_one["created"]["library_subjects"] == 9
+    assert report_one["created"]["library_topics"] == 50
     assert report_one["created"]["library_resources"] > 0
     assert report_two["skipped"]["library_resources"] > 0
     assert len(fake_db.rows["library_qualifications"]) == 1
-    assert len(fake_db.rows["library_subjects"]) == 1
-    assert len(fake_db.rows["library_topics"]) == 1
+    assert len(fake_db.rows["library_subjects"]) == 9
+    assert len(fake_db.rows["library_topics"]) == 50
     assert len({resource["slug"] for resource in fake_db.rows["library_resources"]}) == len(fake_db.rows["library_resources"])
 
 
