@@ -9453,6 +9453,17 @@ class RevisionAnswerRequest(BaseModel):
     answer: str = ""
 
 
+class RevisionPlanTopic(BaseModel):
+    slug: str = ""
+    title: str = ""
+
+
+class RevisionPlanRequest(BaseModel):
+    subject_slug: str = ""
+    subject_name: str = ""
+    topics: List[RevisionPlanTopic] = []
+
+
 def _revision_clean_topic(topic: Any) -> str:
     return revision_topic_contract.clean_topic(topic)
 
@@ -9965,6 +9976,147 @@ def build_revision_recommendations(
     return recommendations[:limit]
 
 
+def _revision_topic_match_score(topic_title: Any, candidate: Any) -> int:
+    """How closely a selected library topic matches a measured quiz topic."""
+    left = revision_topic_key(topic_title)
+    right = revision_topic_key(candidate)
+    if not left or not right:
+        return 0
+    if left == right:
+        return 3
+    if left in right or right in left:
+        return 2
+    left_words = set(revision_keywords(topic_title))
+    right_words = set(revision_keywords(candidate))
+    shared = left_words & right_words
+    if len(shared) >= 2 or (len(shared) == 1 and len(right_words) <= 2):
+        return 1
+    return 0
+
+
+def _revision_plan_topics(raw_topics: Any) -> List[Dict[str, str]]:
+    cleaned: List[Dict[str, str]] = []
+    seen = set()
+    for item in raw_topics or []:
+        if isinstance(item, dict):
+            slug = str(item.get("slug") or "").strip()
+            title = _revision_clean_topic(item.get("title"))
+        else:
+            slug = str(getattr(item, "slug", "") or "").strip()
+            title = _revision_clean_topic(getattr(item, "title", ""))
+        if not title:
+            continue
+        key = slug or revision_topic_key(title)
+        if key in seen:
+            continue
+        seen.add(key)
+        cleaned.append({
+            "slug": slug or revision_topic_key(title).replace(" ", "-"),
+            "title": title,
+        })
+    return cleaned[:40]
+
+
+def build_revision_plan_recommendations(
+    subject_name: str,
+    subject_slug: str,
+    topics: List[Dict[str, str]],
+    weak_topics: List[Dict[str, Any]],
+    quiz_results: List[Dict[str, Any]],
+    documents: List[Dict[str, Any]],
+    revision_sessions: Optional[List[Dict[str, Any]]] = None,
+    limit: int = 20,
+) -> List[Dict[str, Any]]:
+    """Build plan recommendations that follow the selected subject and topics."""
+    subject_label = str(subject_name or subject_slug or "Revision").strip()
+    measured = build_revision_recommendations(
+        weak_topics, quiz_results, documents, revision_sessions, limit=100
+    )
+    docs = [row for row in (documents or []) if isinstance(row, dict)]
+    sessions = [row for row in (revision_sessions or []) if isinstance(row, dict)]
+    recommendations: List[Dict[str, Any]] = []
+
+    for topic in topics or []:
+        title = _revision_clean_topic(topic.get("title"))
+        if not title:
+            continue
+        slug = str(topic.get("slug") or revision_topic_key(title).replace(" ", "-"))
+        topic_key = revision_topic_key(title)
+
+        best_row = None
+        best_score = 0
+        for row in measured:
+            score = _revision_topic_match_score(title, row.get("topic"))
+            if score > best_score:
+                best_row, best_score = row, score
+
+        if best_row:
+            recommendations.append({
+                **best_row,
+                "topic_slug": slug,
+                "subject_slug": subject_slug,
+                "subject_name": subject_label,
+                "planned": False,
+            })
+            continue
+
+        best_document = None
+        best_doc_score = 0
+        for document in docs:
+            score = revision_document_score(title, [], document)
+            if score > best_doc_score:
+                best_document, best_doc_score = document, score
+        sections = extract_revision_sections(
+            _revision_document_text(best_document),
+            revision_keywords(title),
+        ) if best_document else []
+        completed = [
+            row for row in sessions
+            if revision_topic_key(row.get("topic")) == topic_key and row.get("status") == "completed"
+        ]
+        if best_document:
+            reason = (
+                f"Selected in your {subject_label} plan. Your notes in "
+                f"{_revision_title(best_document)} cover this topic, so start there."
+            )
+        else:
+            reason = (
+                f"Selected in your {subject_label} plan. Start a revision session to "
+                "study this topic, or upload notes to ground the explanation."
+            )
+        if completed:
+            reason += f" You have already completed {len(completed)} revision session(s) on it."
+        recommendations.append({
+            "id": f"revision-plan-{uuid.uuid5(uuid.NAMESPACE_URL, f'{subject_slug}:{topic_key}')}",
+            "topic": title,
+            "topic_slug": slug,
+            "subject_slug": subject_slug,
+            "subject_name": subject_label,
+            "planned": True,
+            "priority": "planned",
+            "accuracy_percent": None,
+            "questions_answered": 0,
+            "correct_answers": 0,
+            "attempts": 0,
+            "last_practised_at": None,
+            "reason": reason,
+            "missed_questions": [],
+            "document": (
+                {
+                    "id": best_document.get("id"),
+                    "title": _revision_title(best_document),
+                    "match_score": best_doc_score,
+                }
+                if best_document else None
+            ),
+            "sections": sections,
+            "suggested_questions": REVISION_SESSION_QUESTIONS,
+            "revision_sessions_completed": len(completed),
+        })
+
+    return recommendations[:limit]
+
+
 def build_revision_progress(
     quiz_results: List[Dict[str, Any]],
     study_sessions: Optional[List[Dict[str, Any]]] = None,
@@ -10040,6 +10192,130 @@ async def _get_user_revision_sessions(user_id: str, limit: int = 100) -> List[Di
         item.pop("_id", None)
         normalized.append(item)
     return normalized
+
+
+REVISION_PLAN_KIND = "revision_plan"
+REVISION_PLAN_STATUS_ACTIVE = "active"
+REVISION_PLAN_STATUS_SCRAPPED = "scrapped"
+
+
+def _revision_plan_storage_payload(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """Pack a plan into the existing revision_recommendations.recommendations column."""
+    return {
+        "kind": REVISION_PLAN_KIND,
+        "status": plan.get("status") or REVISION_PLAN_STATUS_ACTIVE,
+        "subject_slug": plan.get("subject_slug") or "",
+        "subject_name": plan.get("subject_name") or "",
+        "topics": [
+            {"slug": str(item.get("slug") or ""), "title": str(item.get("title") or "")}
+            for item in (plan.get("topics") or []) if isinstance(item, dict) and item.get("title")
+        ],
+        "items": list(plan.get("recommendations") or []),
+        "generated_by_ai": bool(plan.get("generated_by_ai")),
+        "generated_at": plan.get("generated_at"),
+        "created_at": plan.get("created_at"),
+        "updated_at": plan.get("updated_at") or plan.get("created_at"),
+        "scrapped_at": plan.get("scrapped_at"),
+    }
+
+
+def _revision_plan_from_row(row: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(row, dict):
+        return None
+    stored = row.get("recommendations")
+    if not isinstance(stored, dict) or stored.get("kind") != REVISION_PLAN_KIND:
+        return None
+    items = stored.get("items")
+    if not isinstance(items, list):
+        items = stored.get("recommendations") if isinstance(stored.get("recommendations"), list) else []
+    topics = stored.get("topics") if isinstance(stored.get("topics"), list) else []
+    return {
+        "id": row.get("id"),
+        "user_id": row.get("user_id"),
+        "kind": REVISION_PLAN_KIND,
+        "status": stored.get("status") or REVISION_PLAN_STATUS_ACTIVE,
+        "subject_slug": str(stored.get("subject_slug") or ""),
+        "subject_name": str(stored.get("subject_name") or ""),
+        "topics": topics,
+        "recommendations": items,
+        "generated_by_ai": bool(stored.get("generated_by_ai")),
+        "generated_at": stored.get("generated_at"),
+        "created_at": row.get("created_at") or stored.get("created_at"),
+        "updated_at": stored.get("updated_at") or row.get("created_at"),
+        "scrapped_at": stored.get("scrapped_at"),
+    }
+
+
+async def _get_user_revision_plans(user_id: str) -> List[Dict[str, Any]]:
+    try:
+        rows = await db.revision_recommendations.find({"user_id": user_id}).sort([("created_at", -1)]).to_list(200)
+    except Exception:
+        return []
+    plans: List[Dict[str, Any]] = []
+    for row in rows:
+        plan = _revision_plan_from_row(row)
+        if plan is not None:
+            plans.append(plan)
+    return plans
+
+
+def _revision_plan_public(plan: Dict[str, Any], recommendations: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+    return {
+        "id": plan.get("id"),
+        "subject_slug": plan.get("subject_slug") or "",
+        "subject_name": plan.get("subject_name") or plan.get("subject_slug") or "Revision plan",
+        "topics": [
+            {"slug": str(item.get("slug") or ""), "title": str(item.get("title") or "")}
+            for item in (plan.get("topics") or []) if isinstance(item, dict) and item.get("title")
+        ],
+        "recommendations": recommendations if recommendations is not None else list(plan.get("recommendations") or []),
+        "status": plan.get("status") or REVISION_PLAN_STATUS_ACTIVE,
+        "generated_by_ai": bool(plan.get("generated_by_ai")),
+        "generated_at": plan.get("generated_at"),
+        "created_at": plan.get("created_at"),
+        "updated_at": plan.get("updated_at"),
+        "scrapped_at": plan.get("scrapped_at"),
+    }
+
+
+def _revision_plan_summary(plan: Dict[str, Any]) -> Dict[str, Any]:
+    payload = _revision_plan_public(plan, recommendations=[])
+    payload.pop("recommendations", None)
+    return payload
+
+
+def _merge_stored_plan_recommendations(
+    plan: Dict[str, Any],
+    recommendations: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    stored_by_key = {
+        revision_topic_key(row.get("topic")): row
+        for row in (plan.get("recommendations") or [])
+        if isinstance(row, dict) and row.get("topic")
+    }
+    merged = []
+    for row in recommendations:
+        stored = stored_by_key.get(revision_topic_key(row.get("topic")))
+        if stored:
+            if stored.get("reason") and plan.get("generated_by_ai"):
+                row = {**row, "reason": stored.get("reason")}
+            if stored.get("focus"):
+                row = {**row, "focus": stored.get("focus")}
+        merged.append(row)
+    return merged
+
+
+def _revision_plan_recommendations_for_context(plan: Dict[str, Any], context: Dict[str, Any]) -> List[Dict[str, Any]]:
+    built = build_revision_plan_recommendations(
+        plan.get("subject_name") or plan.get("subject_slug") or "",
+        plan.get("subject_slug") or "",
+        _revision_plan_topics(plan.get("topics") or []),
+        context["performance"]["weak_topics"],
+        context["quiz_results"],
+        context["documents"],
+        context["sessions"],
+    )
+    return _merge_stored_plan_recommendations(plan, built)
 
 
 async def _get_user_revision_documents(user_id: str) -> List[Dict[str, Any]]:
@@ -10163,8 +10439,14 @@ async def get_revision_recommendations(request: Request):
     try:
         cached_rows = await db.revision_recommendations.find(
             {"user_id": user["id"]}
-        ).sort([("created_at", -1)]).to_list(1)
-        cached = cached_rows[0] if cached_rows else None
+        ).sort([("created_at", -1)]).to_list(20)
+        cached = next(
+            (
+                row for row in cached_rows
+                if isinstance(row, dict) and _revision_plan_from_row(row) is None
+            ),
+            None,
+        )
     except Exception:
         cached = None
 
@@ -10198,28 +10480,48 @@ async def get_revision_recommendations(request: Request):
 
 
 @api_router.post("/revision/recommendations/generate")
-async def generate_revision_recommendations(request: Request):
+async def generate_revision_recommendations(request: Request, plan_id: Optional[str] = None):
     """Ask the AI to explain the data-driven plan in the student's own context."""
     user = await get_current_user(request)
     _enforce_ai_rate_limit(request, user)
     context = await _build_revision_context(user["id"])
-    recommendations = context["recommendations"]
+    plan = None
+    if plan_id:
+        plan_row = await db.revision_recommendations.find_one({
+            "id": plan_id,
+            "user_id": user["id"],
+        })
+        plan = _revision_plan_from_row(plan_row)
+        if not plan or (plan.get("status") or REVISION_PLAN_STATUS_ACTIVE) != REVISION_PLAN_STATUS_ACTIVE:
+            raise HTTPException(status_code=404, detail="Revision plan not found")
+        recommendations = _revision_plan_recommendations_for_context(plan, context)
+    else:
+        recommendations = context["recommendations"]
 
     if not recommendations:
         return {
             "recommendations": [],
             "generated_by_ai": False,
             "ai_error": None,
-            "message": "Finish a quiz first. Recommendations are built from your real quiz answers.",
+            "message": (
+                "Select topics for this plan first."
+                if plan else
+                "Finish a quiz first. Recommendations are built from your real quiz answers."
+            ),
         }
 
     plan_lines = []
     for index, row in enumerate(recommendations, start=1):
         document = row.get("document") or {}
         excerpt = (row.get("sections") or [{}])[0].get("excerpt", "")[:400]
+        accuracy_label = (
+            f"{row.get('accuracy_percent')}% over {row.get('questions_answered')} questions"
+            if int(row.get("questions_answered") or 0) > 0
+            else "not measured yet"
+        )
         plan_lines.append(
-            f"{index}. Topic: {row['topic']} | accuracy {row['accuracy_percent']}% over "
-            f"{row['questions_answered']} questions | source: {document.get('title') or 'no matching document'}\n"
+            f"{index}. Topic: {row['topic']} | accuracy {accuracy_label} | "
+            f"source: {document.get('title') or 'no matching document'}\n"
             f"   Student missed: {'; '.join(row.get('missed_questions') or []) or 'no recorded misses'}\n"
             f"   Material excerpt: {excerpt or 'none'}"
         )
@@ -10277,29 +10579,49 @@ Return ONLY valid JSON:
         })
 
     generated_at = datetime.now(timezone.utc).isoformat()
+    plan_payload = None
     if generated:
-        try:
-            stale_rows = await db.revision_recommendations.find({"user_id": user["id"]}).to_list(20)
-            for stale in stale_rows:
-                stale_id = (stale or {}).get("id")
-                if stale_id:
-                    await db.revision_recommendations.delete_one({"id": stale_id, "user_id": user["id"]})
-        except Exception:
-            pass
-        try:
-            await db.revision_recommendations.insert_one({
-                "id": str(uuid.uuid4()),
-                "user_id": user["id"],
-                "created_at": generated_at,
-                "recommendations": [
-                    {"topic": row["topic"], "reason": row["reason"], "focus": row.get("focus")}
-                    for row in merged
-                ],
-            })
-        except Exception as exc:
-            logger.warning("Caching AI recommendations failed (%s).", type(exc).__name__)
+        if plan is not None:
+            updates = {
+                "recommendations": merged,
+                "generated_by_ai": True,
+                "generated_at": generated_at,
+                "updated_at": generated_at,
+            }
+            updated_plan = {**plan, **updates}
+            try:
+                await db.revision_recommendations.update_one(
+                    {"id": plan.get("id"), "user_id": user["id"]},
+                    {"$set": {"recommendations": _revision_plan_storage_payload(updated_plan)}},
+                )
+            except Exception as exc:
+                logger.warning("Updating the revision plan with AI guidance failed (%s).", type(exc).__name__)
+            plan_payload = _revision_plan_public(updated_plan, recommendations=merged)
+        else:
+            try:
+                stale_rows = await db.revision_recommendations.find({"user_id": user["id"]}).to_list(20)
+                for stale in stale_rows:
+                    if not isinstance(stale, dict) or _revision_plan_from_row(stale) is not None:
+                        continue
+                    stale_id = stale.get("id")
+                    if stale_id:
+                        await db.revision_recommendations.delete_one({"id": stale_id, "user_id": user["id"]})
+            except Exception:
+                pass
+            try:
+                await db.revision_recommendations.insert_one({
+                    "id": str(uuid.uuid4()),
+                    "user_id": user["id"],
+                    "created_at": generated_at,
+                    "recommendations": [
+                        {"topic": row["topic"], "reason": row["reason"], "focus": row.get("focus")}
+                        for row in merged
+                    ],
+                })
+            except Exception as exc:
+                logger.warning("Caching AI recommendations failed (%s).", type(exc).__name__)
 
-    return {
+    response = {
         "recommendations": merged,
         "generated_by_ai": bool(generated),
         "generated_at": generated_at if generated else None,
@@ -10308,16 +10630,36 @@ Return ONLY valid JSON:
         "documents_available": len(context["documents"]),
         "sessions_completed": len([row for row in context["sessions"] if row.get("status") == "completed"]),
     }
+    if plan_payload is not None:
+        response["plan"] = plan_payload
+    return response
 
 
 @api_router.get("/revision/overview")
-async def get_revision_overview(request: Request):
+async def get_revision_overview(request: Request, plan_id: Optional[str] = None):
     user = await get_current_user(request)
     context = await _build_revision_context(user["id"])
     progress = build_revision_progress(context["quiz_results"], context["study_sessions"])
     sessions = context["sessions"]
     active = [public_revision_session_summary(row) for row in sessions if row.get("status") == "active"]
     completed = [public_revision_session_summary(row) for row in sessions if row.get("status") == "completed"]
+
+    plans = await _get_user_revision_plans(user["id"])
+    active_plans = [row for row in plans if (row.get("status") or REVISION_PLAN_STATUS_ACTIVE) == REVISION_PLAN_STATUS_ACTIVE]
+    current_plan = None
+    if plan_id:
+        current_plan = next((row for row in active_plans if str(row.get("id")) == str(plan_id)), None)
+        if not current_plan:
+            raise HTTPException(status_code=404, detail="Revision plan not found")
+    elif active_plans:
+        current_plan = active_plans[0]
+
+    recommendations = context["recommendations"]
+    current_plan_payload = None
+    if current_plan is not None:
+        plan_recommendations = _revision_plan_recommendations_for_context(current_plan, context)
+        current_plan_payload = _revision_plan_public(current_plan, recommendations=plan_recommendations)
+        recommendations = plan_recommendations
 
     return {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -10329,12 +10671,143 @@ async def get_revision_overview(request: Request):
             "total_questions": context["performance"]["total_questions"],
             "last_attempt_at": context["performance"]["last_attempt_at"],
         },
-        "recommendations": context["recommendations"],
+        "recommendations": recommendations,
+        "active_plans": [
+            {**_revision_plan_summary(row), "plan_id": row.get("id")}
+            for row in active_plans
+        ],
+        "current_plan": current_plan_payload,
         "active_sessions": active,
         "completed_sessions": completed[:10],
         "progress": progress,
         "has_data": bool(context["quiz_results"]),
         "documents_available": len(context["documents"]),
+    }
+
+
+@api_router.post("/revision/plans/preview")
+async def preview_revision_plan(req: RevisionPlanRequest, request: Request):
+    user = await get_current_user(request)
+    topics = _revision_plan_topics(req.topics)
+    if not topics:
+        raise HTTPException(status_code=400, detail="Choose at least one topic for this plan.")
+    subject_name = str(req.subject_name or req.subject_slug or "").strip()
+    if not subject_name:
+        raise HTTPException(status_code=400, detail="Choose a subject for this plan.")
+    context = await _build_revision_context(user["id"])
+    recommendations = build_revision_plan_recommendations(
+        subject_name,
+        str(req.subject_slug or "").strip(),
+        topics,
+        context["performance"]["weak_topics"],
+        context["quiz_results"],
+        context["documents"],
+        context["sessions"],
+    )
+    return {
+        "subject_slug": str(req.subject_slug or "").strip(),
+        "subject_name": subject_name,
+        "topics": topics,
+        "recommendations": recommendations,
+    }
+
+
+@api_router.post("/revision/plans")
+async def create_revision_plan(req: RevisionPlanRequest, request: Request):
+    user = await get_current_user(request)
+    topics = _revision_plan_topics(req.topics)
+    if not topics:
+        raise HTTPException(status_code=400, detail="Choose at least one topic for this plan.")
+    subject_name = str(req.subject_name or req.subject_slug or "").strip()
+    if not subject_name:
+        raise HTTPException(status_code=400, detail="Choose a subject for this plan.")
+    subject_slug = str(req.subject_slug or "").strip()
+    context = await _build_revision_context(user["id"])
+    recommendations = build_revision_plan_recommendations(
+        subject_name,
+        subject_slug,
+        topics,
+        context["performance"]["weak_topics"],
+        context["quiz_results"],
+        context["documents"],
+        context["sessions"],
+    )
+    now = datetime.now(timezone.utc).isoformat()
+    plan = {
+        "id": str(uuid.uuid4()),
+        "user_id": user["id"],
+        "kind": REVISION_PLAN_KIND,
+        "status": REVISION_PLAN_STATUS_ACTIVE,
+        "subject_slug": subject_slug,
+        "subject_name": subject_name,
+        "topics": topics,
+        "recommendations": recommendations,
+        "generated_by_ai": False,
+        "generated_at": None,
+        "created_at": now,
+        "updated_at": now,
+        "scrapped_at": None,
+    }
+    try:
+        await db.revision_recommendations.insert_one({
+            "id": plan["id"],
+            "user_id": user["id"],
+            "recommendations": _revision_plan_storage_payload(plan),
+            "created_at": now,
+        })
+    except Exception as exc:
+        logger.warning("Storing the revision plan failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Revision plans are not available right now. Please try again later.",
+        ) from exc
+
+    plans = await _get_user_revision_plans(user["id"])
+    active_plans = [row for row in plans if (row.get("status") or REVISION_PLAN_STATUS_ACTIVE) == REVISION_PLAN_STATUS_ACTIVE]
+    return {
+        "plan": _revision_plan_public(plan, recommendations=recommendations),
+        "active_plans": [{**_revision_plan_summary(row), "plan_id": row.get("id")} for row in active_plans],
+    }
+
+
+@api_router.post("/revision/plans/{plan_id}/scrap")
+async def scrap_revision_plan(plan_id: str, request: Request):
+    """Remove a plan from the active workspace. History and sessions stay intact."""
+    user = await get_current_user(request)
+    plan_row = await db.revision_recommendations.find_one({
+        "id": plan_id,
+        "user_id": user["id"],
+    })
+    plan = _revision_plan_from_row(plan_row)
+    if not plan:
+        raise HTTPException(status_code=404, detail="Revision plan not found")
+    now = datetime.now(timezone.utc).isoformat()
+    if (plan.get("status") or REVISION_PLAN_STATUS_ACTIVE) != REVISION_PLAN_STATUS_SCRAPPED:
+        updates = {
+            "status": REVISION_PLAN_STATUS_SCRAPPED,
+            "scrapped_at": now,
+            "updated_at": now,
+        }
+        try:
+            await db.revision_recommendations.update_one(
+                {"id": plan_id, "user_id": user["id"]},
+                {"$set": {"recommendations": _revision_plan_storage_payload({**plan, **updates})}},
+            )
+        except Exception as exc:
+            logger.warning("Scrapping the revision plan failed (%s).", type(exc).__name__)
+            raise HTTPException(
+                status_code=503,
+                detail="Could not scrap this plan right now. Please try again later.",
+            ) from exc
+    plans = await _get_user_revision_plans(user["id"])
+    active_plans = [
+        row for row in plans
+        if (row.get("status") or REVISION_PLAN_STATUS_ACTIVE) == REVISION_PLAN_STATUS_ACTIVE
+        and str(row.get("id")) != str(plan_id)
+    ]
+    return {
+        "scrapped_plan_id": plan_id,
+        "active_plans": [{**_revision_plan_summary(row), "plan_id": row.get("id")} for row in active_plans],
     }
 
 

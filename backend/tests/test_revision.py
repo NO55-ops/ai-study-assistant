@@ -253,8 +253,23 @@ class _RevisionEnv:
         self.db.quiz_results.rows.append(graded)
         return graded
 
-    def overview(self):
-        return asyncio.run(backend_server.get_revision_overview(None))
+    def overview(self, plan_id=None):
+        return asyncio.run(backend_server.get_revision_overview(None, plan_id=plan_id))
+
+    def preview_plan(self, subject_slug="biology", subject_name="Biology", topics=None):
+        payload = backend_server.RevisionPlanRequest(
+            subject_slug=subject_slug, subject_name=subject_name, topics=topics or []
+        )
+        return asyncio.run(backend_server.preview_revision_plan(payload, None))
+
+    def create_plan(self, subject_slug="biology", subject_name="Biology", topics=None):
+        payload = backend_server.RevisionPlanRequest(
+            subject_slug=subject_slug, subject_name=subject_name, topics=topics or []
+        )
+        return asyncio.run(backend_server.create_revision_plan(payload, None))
+
+    def scrap_plan(self, plan_id):
+        return asyncio.run(backend_server.scrap_revision_plan(plan_id, None))
 
     def start(self, topic="Algebra", document_id="doc-1", difficulty="medium"):
         payload = backend_server.RevisionSessionRequest(
@@ -655,6 +670,9 @@ def test_revision_routes_are_registered():
     assert "/api/revision/sessions/{session_id}" in paths
     assert "/api/revision/sessions/{session_id}/answer" in paths
     assert "/api/revision/sessions/{session_id}/complete" in paths
+    assert "/api/revision/plans/preview" in paths
+    assert "/api/revision/plans" in paths
+    assert "/api/revision/plans/{plan_id}/scrap" in paths
     assert "/api/documents/{doc_id}/summaries" in paths
 
 
@@ -869,3 +887,147 @@ def test_topic_contract_is_ascii_defined_and_truncates_to_120(env=None):
     assert backend_server.revision_topic_key("über") == "über"
     assert backend_server.revision_topic_key("A" * 130) == "a" * 120
     assert backend_server.revision_topic_key("  \t\n  ") == ""
+
+
+# ---------------------------------------------------------------------------
+# Subject/topic plans: create, switch, adapt and scrap
+BIOLOGY_TOPICS = [
+    {"slug": "biology", "title": "Biology"},
+    {"slug": "photosynthesis", "title": "Photosynthesis"},
+]
+
+
+def test_plan_preview_adapts_recommendations_to_selected_topics(revision_env):
+    preview = revision_env.preview_plan(
+        subject_slug="biology", subject_name="Biology", topics=BIOLOGY_TOPICS
+    )
+
+    assert preview["subject_slug"] == "biology"
+    assert preview["subject_name"] == "Biology"
+    assert [row["topic"] for row in preview["recommendations"]] == ["Biology", "Photosynthesis"]
+    measured = preview["recommendations"][0]
+    assert measured["planned"] is False
+    assert measured["accuracy_percent"] == 0
+    assert measured["questions_answered"] == 2
+    planned = preview["recommendations"][1]
+    assert planned["planned"] is True
+    assert planned["accuracy_percent"] is None
+    assert planned["subject_name"] == "Biology"
+    assert planned["document"]["id"] == "doc-2"
+    assert all(row["topic"] != "Algebra" for row in preview["recommendations"])
+
+
+def test_create_plan_saves_it_and_overview_follows_it(revision_env):
+    created = revision_env.create_plan(
+        subject_slug="biology", subject_name="Biology", topics=BIOLOGY_TOPICS
+    )
+
+    plan = created["plan"]
+    assert plan["status"] == "active"
+    assert plan["subject_slug"] == "biology"
+    assert [topic["slug"] for topic in plan["topics"]] == ["biology", "photosynthesis"]
+    stored = revision_env.db.revision_recommendations.rows
+    assert len(stored) == 1
+    assert stored[0]["recommendations"]["kind"] == "revision_plan"
+    assert stored[0]["recommendations"]["status"] == "active"
+    assert stored[0]["user_id"] == "u-1"
+    assert set(stored[0].keys()) == {"id", "user_id", "recommendations", "created_at"}
+
+    overview = revision_env.overview()
+    assert overview["current_plan"]["id"] == plan["id"]
+    assert len(overview["active_plans"]) == 1
+    assert [row["topic"] for row in overview["recommendations"]] == ["Biology", "Photosynthesis"]
+    assert all(row["subject_slug"] == "biology" for row in overview["recommendations"])
+
+
+def test_switch_plans_and_scrap_keeps_history_and_allows_new_plan(revision_env):
+    biology = revision_env.create_plan(
+        subject_slug="biology", subject_name="Biology", topics=BIOLOGY_TOPICS
+    )["plan"]
+    maths = revision_env.create_plan(
+        subject_slug="mathematics",
+        subject_name="Mathematics",
+        topics=[{"slug": "algebra", "title": "Algebra"}],
+    )["plan"]
+
+    latest = revision_env.overview()
+    assert latest["current_plan"]["id"] == maths["id"]
+    assert len(latest["active_plans"]) == 2
+    assert [row["topic"] for row in latest["recommendations"]] == ["Algebra"]
+
+    switched = revision_env.overview(plan_id=biology["id"])
+    assert switched["current_plan"]["id"] == biology["id"]
+    assert [row["topic"] for row in switched["recommendations"]] == ["Biology", "Photosynthesis"]
+
+    session = revision_env.start(topic="Algebra", document_id="doc-1")
+    revision_env.answer(session["id"], "A")
+    session_count_before = len(revision_env.db.revision_sessions.rows)
+
+    scrapped = revision_env.scrap_plan(biology["id"])
+    assert [row["id"] for row in scrapped["active_plans"]] == [maths["id"]]
+    # The plan is marked scrapped instead of deleted, and revision work stays.
+    stored_plan = next(row for row in revision_env.db.revision_recommendations.rows if row.get("id") == biology["id"])
+    assert stored_plan["recommendations"]["status"] == "scrapped"
+    assert stored_plan["recommendations"]["scrapped_at"]
+    assert len(revision_env.db.revision_sessions.rows) == session_count_before
+    assert len(revision_env.db.documents.rows) == 2
+    assert len(revision_env.db.quiz_results.rows) == 1
+
+    with pytest.raises(backend_server.HTTPException) as excinfo:
+        revision_env.overview(plan_id=biology["id"])
+    assert excinfo.value.status_code == 404
+
+    fallback = revision_env.overview()
+    assert fallback["current_plan"]["id"] == maths["id"]
+    assert len(fallback["active_plans"]) == 1
+
+    fresh = revision_env.create_plan(
+        subject_slug="biology", subject_name="Biology", topics=BIOLOGY_TOPICS
+    )["plan"]
+    after = revision_env.overview()
+    assert after["current_plan"]["id"] == fresh["id"]
+    assert {row["id"] for row in after["active_plans"]} == {maths["id"], fresh["id"]}
+
+
+def test_scrap_and_plan_endpoints_validate_and_are_user_scoped(revision_env):
+    plan = revision_env.create_plan(
+        subject_slug="biology", subject_name="Biology", topics=BIOLOGY_TOPICS
+    )["plan"]
+
+    with pytest.raises(backend_server.HTTPException) as excinfo:
+        revision_env.preview_plan(topics=[])
+    assert excinfo.value.status_code == 400
+    with pytest.raises(backend_server.HTTPException) as excinfo:
+        revision_env.create_plan(topics=[])
+    assert excinfo.value.status_code == 400
+
+    revision_env.login_as({"id": "u-2", "timezone": "UTC"})
+    with pytest.raises(backend_server.HTTPException) as excinfo:
+        revision_env.scrap_plan(plan["id"])
+    assert excinfo.value.status_code == 404
+    assert next(row for row in revision_env.db.revision_recommendations.rows if row["id"] == plan["id"])["recommendations"]["status"] == "active"
+
+    with pytest.raises(backend_server.HTTPException) as excinfo:
+        revision_env.scrap_plan("missing-plan")
+    assert excinfo.value.status_code == 404
+
+
+def test_ai_plan_generation_updates_the_saved_plan(revision_env):
+    plan = revision_env.create_plan(
+        subject_slug="mathematics",
+        subject_name="Mathematics",
+        topics=[{"slug": "algebra", "title": "Algebra"}],
+    )["plan"]
+
+    response = asyncio.run(backend_server.generate_revision_recommendations(None, plan_id=plan["id"]))
+
+    assert response["generated_by_ai"] is True
+    assert response["plan"]["id"] == plan["id"]
+    assert response["plan"]["generated_by_ai"] is True
+    assert response["recommendations"][0]["reason"] == "You answered 0 of 2 Algebra questions correctly."
+    stored = next(row for row in revision_env.db.revision_recommendations.rows if row.get("id") == plan["id"])
+    assert stored["recommendations"]["generated_by_ai"] is True
+    assert stored["recommendations"]["status"] == "active"
+    assert stored["recommendations"]["items"][0]["focus"].startswith("Re-read the linear equations passage")
+    # Plan guidance is stored on the plan, not in the old recommendation cache.
+    assert all(row["recommendations"].get("kind") == "revision_plan" for row in revision_env.db.revision_recommendations.rows)

@@ -1,16 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import {
-  ArrowLeft, BookOpen, Brain, CheckCircle2, HelpCircle, Layers, Loader2, Network,
-  NotebookPen, RefreshCw, Sparkles,
-} from 'lucide-react';
-import { toast } from 'sonner';
+import { ArrowLeft, BookOpen, Brain, HelpCircle, Layers, Loader2, Network, NotebookPen, Sparkles } from 'lucide-react';
 import StudyWorkspace from '../components/StudyWorkspace';
-import SummaryDocument from '../components/SummaryDocument';
-import Quiz from './Quiz';
-import Tutor from './Tutor';
-import { aiService, conceptMapService, documentService, flashcardService } from '../services/api';
-import { isEvidenceLinked } from '../lib/conceptMap';
+import RevisionTools from '../components/RevisionTools';
+import { documentService } from '../services/api';
 
 const TABS = [
   { key: 'summary', label: 'Summary', icon: Sparkles },
@@ -20,8 +13,6 @@ const TABS = [
   { key: 'tutor', label: 'AI Tutor', icon: Brain },
   { key: 'revision', label: 'Revision', icon: BookOpen },
 ];
-
-const SUMMARY_TYPES = ['short', 'detailed', 'bullet_points', 'timeline'];
 
 const RevisionWorkspace = () => {
   const { id } = useParams();
@@ -34,34 +25,7 @@ const RevisionWorkspace = () => {
   const [document, setDocument] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [maps, setMaps] = useState([]);
-  const [generatingMap, setGeneratingMap] = useState(false);
-
-  const [summaries, setSummaries] = useState([]);
-  const [summary, setSummary] = useState(null);
-  const [summaryType, setSummaryType] = useState('detailed');
-  const [loadingSummaries, setLoadingSummaries] = useState(true);
-  const [summaryError, setSummaryError] = useState(null);
-  const [loadingSummary, setLoadingSummary] = useState(false);
-
-  const [flashcardSets, setFlashcardSets] = useState([]);
-  const [loadingFlashcards, setLoadingFlashcards] = useState(true);
-  const [flashcardError, setFlashcardError] = useState(null);
-  const [generatingFlashcards, setGeneratingFlashcards] = useState(false);
-  const [flashcardState, setFlashcardState] = useState(null);
-  const [flashcardSetName, setFlashcardSetName] = useState('');
-
   const [revisionTopic, setRevisionTopic] = useState(topicParam);
-  const [visitedTabs, setVisitedTabs] = useState(() => new Set([activeTab]));
-
-  useEffect(() => {
-    setVisitedTabs((current) => {
-      if (current.has(activeTab)) return current;
-      const next = new Set(current);
-      next.add(activeTab);
-      return next;
-    });
-  }, [activeTab]);
 
   useEffect(() => {
     setRevisionTopic(topicParam);
@@ -70,14 +34,10 @@ const RevisionWorkspace = () => {
   useEffect(() => {
     let active = true;
     setLoading(true);
-    Promise.all([
-      documentService.get(id),
-      conceptMapService.list().catch(() => ({ data: { concept_maps: [] } })),
-    ])
-      .then(([documentResponse, mapResponse]) => {
+    documentService.get(id)
+      .then((documentResponse) => {
         if (!active) return;
         setDocument(documentResponse.data);
-        setMaps((mapResponse.data?.concept_maps || []).filter((map) => map.document_id === id));
         setError(null);
       })
       .catch((requestError) => {
@@ -90,108 +50,10 @@ const RevisionWorkspace = () => {
     return () => { active = false; };
   }, [id]);
 
-  const loadSummaries = useCallback(async () => {
-    let active = true;
-    setLoadingSummaries(true);
-    setSummaryError(null);
-    try {
-      const { data } = await documentService.getSummaries(id);
-      if (!active) return;
-      const list = Array.isArray(data?.summaries) ? data.summaries : [];
-      setSummaries(list);
-      if (list.length > 0) {
-        setSummary(list[0]);
-        if (list[0].summary_type) setSummaryType(list[0].summary_type);
-      } else {
-        setSummary(null);
-      }
-    } catch (requestError) {
-      if (!active) return;
-      setSummaryError(requestError?.response?.data?.detail || 'Could not load saved summaries.');
-    } finally {
-      if (active) setLoadingSummaries(false);
-    }
-    return () => { active = false; };
-  }, [id]);
-
-  useEffect(() => {
-    let active = true;
-    loadSummaries().then(() => {}).catch(() => {});
-    return () => { active = false; };
-  }, [loadSummaries]);
-
-  const loadFlashcards = useCallback(async () => {
-    let active = true;
-    setLoadingFlashcards(true);
-    setFlashcardError(null);
-    try {
-      const { data } = await flashcardService.list(id);
-      if (!active) return;
-      const list = Array.isArray(data) ? data : [];
-      setFlashcardSets(list.filter((set) => String(set.document_id) === String(id)));
-    } catch (requestError) {
-      if (!active) return;
-      setFlashcardError(requestError?.response?.data?.detail || 'Could not load flashcard sets.');
-    } finally {
-      if (active) setLoadingFlashcards(false);
-    }
-    return () => { active = false; };
-  }, [id]);
-
-  useEffect(() => {
-    let active = true;
-    loadFlashcards().then(() => {}).catch(() => {});
-    return () => { active = false; };
-  }, [loadFlashcards]);
-
   const setTab = (key) => {
     const next = new URLSearchParams(searchParams);
     next.set('tab', key);
     setSearchParams(next, { replace: true });
-  };
-
-  const documentMaps = useMemo(
-    () => maps.filter((map) => map.document_id === id),
-    [maps, id],
-  );
-
-  const generateSummary = async (type) => {
-    if (loadingSummary) return;
-    const existing = summaries.find((item) => item.summary_type === type);
-    if (existing) {
-      setSummary(existing);
-      setSummaryType(type);
-      return;
-    }
-    setSummaryType(type);
-    setLoadingSummary(true);
-    try {
-      const { data } = await aiService.generateSummary(id, type);
-      setSummary(data);
-      setSummaries((current) => [
-        data,
-        ...current.filter((item) => item.id !== data.id && item.summary_type !== data.summary_type),
-      ]);
-      toast.success('Summary ready.');
-    } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || 'Could not generate the summary.');
-    } finally {
-      setLoadingSummary(false);
-    }
-  };
-
-  const generateMap = async () => {
-    if (generatingMap) return;
-    setGeneratingMap(true);
-    try {
-      const { data } = await conceptMapService.generate(id, revisionTopic.trim() || null);
-      setMaps((current) => [data, ...current]);
-      toast.success('Concept map ready.');
-    } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || 'Could not generate the concept map.');
-    } finally {
-      setGeneratingMap(false);
-    }
   };
 
   const updateTopic = (value) => {
@@ -200,28 +62,6 @@ const RevisionWorkspace = () => {
     if (value.trim()) next.set('topic', value);
     else next.delete('topic');
     setSearchParams(next, { replace: true });
-  };
-
-  const generateFlashcards = async () => {
-    if (generatingFlashcards) return;
-    if (!flashcardSetName.trim()) {
-      toast.error('Name the flashcard set before creating it.');
-      return;
-    }
-    setGeneratingFlashcards(true);
-    try {
-      const { data } = await aiService.generateFlashcards(id, flashcardSetName.trim());
-      const count = Array.isArray(data?.flashcards) ? data.flashcards.length : 0;
-      setFlashcardState({ id: data?.id, count });
-      if (data?.id) {
-        setFlashcardSets((current) => [data, ...current.filter((item) => item.id !== data.id)]);
-      }
-      toast.success(count ? `${count} flashcards created.` : 'No flashcards were created.');
-    } catch (requestError) {
-      toast.error(requestError?.response?.data?.detail || 'Could not create flashcards.');
-    } finally {
-      setGeneratingFlashcards(false);
-    }
   };
 
   if (loading) {
@@ -295,170 +135,7 @@ const RevisionWorkspace = () => {
         </div>
 
         <StudyWorkspace document={document} title={document.original_filename} sessionType="revision">
-          {activeTab === 'summary' && (
-            <div className="card" data-testid="workspace-summary">
-              <div className="flex flex-wrap gap-2 mb-4">
-                {SUMMARY_TYPES.map((type) => {
-                  const saved = summaries.find((item) => item.summary_type === type);
-                  const active = summary?.summary_type === type;
-                  return (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => generateSummary(type)}
-                      disabled={loadingSummary || loadingSummaries}
-                      className="px-3 py-2 rounded-xl border text-sm font-bold"
-                      style={{
-                        borderColor: 'var(--border-main)',
-                        background: active ? 'var(--accent)' : 'var(--bg-surface)',
-                        color: active ? 'var(--accent-ink)' : 'var(--text-main)',
-                      }}
-                    >
-                      {type.replace('_', ' ')}
-                      {saved ? ' ✓' : ''}
-                    </button>
-                  );
-                })}
-              </div>
-              {loadingSummaries ? (
-                <p className="text-sm" style={{ color: 'var(--text-main)' }}>Loading saved summaries...</p>
-              ) : summaryError ? (
-                <div className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
-                  <p>{summaryError}</p>
-                  <button type="button" onClick={() => { loadSummaries(); }} className="underline font-bold mt-2 inline-flex items-center gap-1">
-                    <RefreshCw size={12} /> Try again
-                  </button>
-                </div>
-              ) : loadingSummary ? (
-                <p className="text-sm" style={{ color: 'var(--text-main)' }}>Generating summary...</p>
-              ) : summary ? (
-                <div className="rounded-xl border p-4" style={{ borderColor: 'var(--border-main)' }}>
-                  <p className="text-xs mb-2 inline-flex items-center gap-1" style={{ color: 'var(--text-main)' }}>
-                    <CheckCircle2 size={12} /> Saved {String(summary.summary_type || '').replace('_', ' ')} summary
-                  </p>
-                  <SummaryDocument content={summary.content} />
-                </div>
-              ) : (
-                <p className="text-sm" style={{ color: 'var(--text-main)' }}>
-                  No saved summary for this document yet. Pick a summary type to create one.
-                </p>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'map' && (
-            <div className="card">
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <h2 className="text-xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>Concept maps</h2>
-                <button type="button" className="btn-primary py-2 px-4 text-sm inline-flex items-center gap-1" onClick={generateMap} disabled={generatingMap}>
-                  {generatingMap ? <Loader2 size={14} className="animate-spin" /> : <Network size={14} />}
-                  {generatingMap ? 'Building...' : 'Generate map'}
-                </button>
-              </div>
-              {documentMaps.length === 0 ? (
-                <p className="text-sm" style={{ color: 'var(--text-main)' }}>No map for this document yet. Generate one to see how the ideas connect.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {documentMaps.map((map) => {
-                    const linked = isEvidenceLinked(map);
-                    return (
-                      <li key={map.id}>
-                        <Link to={`/concept-maps/${map.id}`} className="flex items-center justify-between rounded-xl border px-3 py-2 text-sm font-bold" style={{ borderColor: 'var(--border-main)' }}>
-                          <span>
-                            {map.title}
-                            {!linked && (
-                              <span className="block text-xs font-normal mt-1" data-testid="workspace-map-status">
-                                Source document unavailable · old quotes are not verified
-                              </span>
-                            )}
-                          </span>
-                          <span className="text-xs font-normal">{map.stats?.nodes || 0} nodes →</span>
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {activeTab === 'flashcards' && (
-            <div className="card" data-testid="workspace-flashcards">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <h2 className="text-xl font-bold" style={{ fontFamily: 'Outfit, sans-serif' }}>Flashcards</h2>
-                <Link to="/flashcards" className="btn-secondary py-2 px-4 text-sm">All flashcard sets</Link>
-              </div>
-              <p className="text-sm mb-3" style={{ color: 'var(--text-main)' }}>
-                Your existing sets for this document are listed below. Name a new set before creating it; creating a new set adds another set and does not replace them.
-              </p>
-              <div className="flex flex-col sm:flex-row gap-2 mb-4">
-                <input
-                  className="input-field flex-1"
-                  value={flashcardSetName}
-                  onChange={(event) => setFlashcardSetName(event.target.value)}
-                  maxLength={120}
-                  placeholder="New set name, e.g. Biology Unit 1"
-                  data-testid="workspace-flashcard-name-input"
-                />
-                <button type="button" className="btn-primary py-2 px-4 text-sm inline-flex items-center justify-center gap-1" onClick={generateFlashcards} disabled={generatingFlashcards}>
-                  {generatingFlashcards ? <Loader2 size={14} className="animate-spin" /> : <Layers size={14} />}
-                  {generatingFlashcards ? 'Creating...' : 'Create new set'}
-                </button>
-              </div>
-              {revisionTopic.trim() && (
-                <p className="text-xs mb-3" style={{ color: 'var(--text-main)' }}>
-                  Topic in use: <strong>{revisionTopic.trim()}</strong>
-                </p>
-              )}
-              {flashcardState && (
-                <div className="mb-4 rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
-                  {flashcardState.count ? (
-                    <span>
-                      {flashcardState.count} cards created.{' '}
-                      <Link to={`/flashcards?set=${flashcardState.id}`} className="underline font-bold">Open the set →</Link>
-                    </span>
-                  ) : (
-                    <span>No cards were created. Your existing sets are unchanged.</span>
-                  )}
-                </div>
-              )}
-              {loadingFlashcards ? (
-                <p className="text-sm" style={{ color: 'var(--text-main)' }}>Loading saved flashcards...</p>
-              ) : flashcardError ? (
-                <div className="rounded-xl border px-3 py-2 text-sm" style={{ borderColor: 'var(--border-main)' }}>
-                  <p>{flashcardError}</p>
-                  <button type="button" onClick={() => { loadFlashcards(); }} className="underline font-bold mt-2 inline-flex items-center gap-1">
-                    <RefreshCw size={12} /> Try again
-                  </button>
-                </div>
-              ) : flashcardSets.length === 0 ? (
-                <p className="text-sm" style={{ color: 'var(--text-main)' }}>No flashcard sets for this document yet. Create one to start reviewing.</p>
-              ) : (
-                <ul className="space-y-2">
-                  {flashcardSets.map((set) => (
-                    <li key={set.id}>
-                      <Link to={`/flashcards?set=${set.id}`} className="flex items-center justify-between rounded-xl border px-3 py-2 text-sm font-bold" style={{ borderColor: 'var(--border-main)' }}>
-                        <span>{set.name || set.document_name || document.original_filename}</span>
-                        <span className="text-xs font-normal">{Array.isArray(set.flashcards) ? set.flashcards.length : 0} cards →</span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-
-          {visitedTabs.has('quiz') && (
-            <div hidden={activeTab !== 'quiz'} data-testid="workspace-quiz">
-              <Quiz key={id} embedded fixedDocumentId={id} topic={revisionTopic.trim() || null} enableDraft />
-            </div>
-          )}
-
-          {visitedTabs.has('tutor') && (
-            <div hidden={activeTab !== 'tutor'} data-testid="workspace-tutor">
-              <Tutor key={id} embedded fixedDocumentId={id} />
-            </div>
-          )}
+          <RevisionTools document={document} topic={revisionTopic} activeTab={activeTab} />
 
           {activeTab === 'revision' && (
             <div className="card">

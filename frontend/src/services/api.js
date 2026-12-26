@@ -159,9 +159,17 @@ export const progressService = {
 };
 
 export const revisionService = {
-  getOverview: () => api.get('/revision/overview'),
+  getOverview: (planId = null) =>
+    api.get('/revision/overview', planId ? { params: { plan_id: planId } } : undefined),
   getRecommendations: () => api.get('/revision/recommendations'),
-  generateRecommendations: () => api.post('/revision/recommendations/generate'),
+  generateRecommendations: (planId = null) => (
+    planId
+      ? api.post('/revision/recommendations/generate', {}, { params: { plan_id: planId } })
+      : api.post('/revision/recommendations/generate')
+  ),
+  previewPlan: (payload) => api.post('/revision/plans/preview', payload),
+  createPlan: (payload) => api.post('/revision/plans', payload),
+  scrapPlan: (planId) => api.post(`/revision/plans/${planId}/scrap`),
   listSessions: () => api.get('/revision/sessions'),
   startSession: (payload) => api.post('/revision/sessions', payload),
   getSession: (sessionId) => api.get(`/revision/sessions/${sessionId}`),
